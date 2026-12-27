@@ -548,14 +548,14 @@
   color: var(--text-muted);
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .streaming-badges {
+:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats, .wis-filmography) .streaming-badges {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
   align-items: center;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .streaming-badge {
+:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats, .wis-filmography) .streaming-badge {
   padding: 2px 8px;
   background: var(--interactive-accent);
   color: var(--text-on-accent);
@@ -571,6 +571,7 @@
 }
 
 /* Watched status overlay */
+.wis-title-poster .watched-checkbox-overlay,
 :where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-card-poster .watched-checkbox-overlay,
 :where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-poster-item .poster-container .watched-checkbox-overlay {
   position: absolute;
@@ -587,7 +588,7 @@
   z-index: 10;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .watched-checkbox-overlay svg {
+:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats, .wis-filmography) .watched-checkbox-overlay svg {
   width: 14px;
   height: 14px;
   color: var(--text-on-accent);
@@ -886,8 +887,7 @@
   cursor: pointer;
 }
 
-:where(.who-is-streaming-stats) .stats-bar-row.is-clickable:hover .stats-bar-label,
-:where(.who-is-streaming-stats) .stats-bar-row.is-active .stats-bar-label {
+:where(.who-is-streaming-stats) .stats-bar-row:is(.is-clickable:hover, .is-active) .stats-bar-label {
   color: var(--stats-accent);
 }
 
@@ -1124,7 +1124,7 @@
   width: 100%;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .streaming-badge.leaving-badge {
+:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats, .wis-filmography) .streaming-badge.leaving-badge {
   display: inline-flex;
   gap: 4px;
   align-items: center;
@@ -1133,12 +1133,12 @@
   color: var(--text-normal);
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .leaving-badge .leaving-badge-icon {
+:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats, .wis-filmography) .leaving-badge .leaving-badge-icon {
   display: inline-flex;
   color: var(--text-warning);
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .leaving-badge .leaving-badge-icon svg {
+:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats, .wis-filmography) .leaving-badge .leaving-badge-icon svg {
   width: 1em;
   height: 1em;
 }
@@ -1149,6 +1149,15 @@
 
 .who-is-streaming-discover {
   padding: 4px 16px 24px;
+}
+
+.who-is-streaming-discover.wis-other-movies {
+  padding: 0;
+}
+
+.who-is-streaming-discover .movie-card-details {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .who-is-streaming-discover .discover-warning {
@@ -1189,4 +1198,553 @@
   padding: 16px 0;
   color: var(--text-muted);
   text-align: center;
+}
+
+button.wis-person {
+  display: inline;
+  padding: 0;
+  height: auto;
+  font: inherit;
+  color: var(--link-color);
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  white-space: normal;
+}
+
+button.wis-person:hover {
+  color: var(--link-color-hover);
+  text-decoration: underline;
+}
+
+.wis-credits, .wis-controls, .wis-bio {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+  margin-block: var(--size-4-3);
+}
+
+.wis-credits strong {
+  flex-basis: 100%;
+}
+
+.wis-credits button.wis-person {
+  background: var(--background-secondary);
+  border-radius: var(--radius-m);
+  padding: 4px 10px;
+}
+
+.wis-profile .wis-bio {
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+  flex-wrap: nowrap;
+  gap: var(--size-4-4);
+  margin-block: 0;
+}
+
+.wis-profile-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.wis-profile-info h2 {
+  margin: 0;
+}
+
+.wis-profile-facts {
+  display: grid;
+  gap: var(--size-4-1);
+  font-size: var(--font-small);
+  line-height: 1.45;
+}
+
+.wis-profile-facts:not(:empty) {
+  margin-block-start: var(--size-4-1);
+}
+
+.wis-profile-facts .wis-character,
+.wis-profile-bio[aria-busy="true"] .wis-profile-facts {
+  color: var(--text-muted);
+}
+
+.wis-profile-bio[aria-busy="true"] .wis-has-portrait::before {
+  content: "";
+  background: var(--background-secondary);
+}
+
+.wis-bio::before,
+.wis-profile .wis-bio img {
+  flex-shrink: 0;
+  width: min(96px, 28%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center 25%;
+}
+
+.wis-profile-actions {
+  gap: var(--size-4-4);
+}
+
+.wis-profile-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2) var(--size-4-4);
+  font-size: var(--font-ui-small);
+}
+
+.wis-profile-sources a, .wis-profile-actions button, .wis-collaborators-heading button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-1);
+}
+
+.wis-collaborators-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--size-4-2) var(--size-4-4);
+  margin-block-start: var(--size-4-4);
+}
+
+.wis-profile .wis-collaborators-heading > h3 {
+  margin: 0;
+}
+
+.wis-profile-actions :is(a, button) > span,
+.wis-collaborators-heading button > span {
+  display: inline-flex;
+  --icon-size: 1em;
+}
+
+.wis-profile-actions a svg {
+  color: var(--text-muted);
+}
+
+:is(.wis-match, .wis-title) img {
+  border-radius: var(--radius-s);
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+}
+
+.wis-matches, .wis-graph-list {
+  max-height: 30vh;
+  overflow: auto;
+}
+
+button:is(.wis-match, .wis-title) {
+  white-space: normal;
+  height: auto;
+  gap: 6px;
+  padding: 8px;
+  width: 100%;
+  text-align: start;
+  box-shadow: none;
+  background: var(--background-secondary);
+  justify-content: flex-start;
+}
+
+.wis-match img {
+  width: 36px;
+}
+
+.wis-match + .wis-match {
+  margin-top: 4px;
+}
+
+.wis-filmography {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(118px, 100%), 1fr));
+  gap: var(--size-4-2);
+}
+
+button.wis-title {
+  flex-direction: column;
+  align-items: stretch;
+  overflow-wrap: anywhere;
+}
+
+.wis-title-poster {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  background: var(--background-primary);
+  border-radius: var(--radius-s);
+}
+
+.wis-title-poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.wis-title .streaming-badge {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.wis-title small {
+  color: var(--text-muted);
+  margin-top: auto;
+}
+
+button.wis-title:hover, button.wis-match:hover {
+  background: var(--background-modifier-hover);
+  box-shadow: inset 0 0 0 1px var(--interactive-accent);
+}
+
+.wis-connections {
+  display: flex;
+  flex-direction: column;
+}
+
+.wis-connections .who-is-streaming-cast-graph {
+  flex: 1;
+  min-height: 160px;
+}
+
+.wis-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wis-controls > .wis-person {
+  font-weight: var(--font-semibold);
+  margin-inline-end: auto;
+}
+
+.wis-graph-list button.wis-person {
+  margin: 6px;
+}
+
+.wis-graph-list summary {
+  cursor: pointer;
+}
+
+.wis-people-block > :is(.wis-portraits, .wis-credits, .wis-person-details) {
+  margin-block: var(--size-4-4);
+  padding: 0;
+  border: 0;
+}
+
+.wis-people-block button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.wis-portraits {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(96px, 100%), 1fr));
+  gap: var(--size-4-2);
+}
+
+.wis-portraits > strong {
+  grid-column: 1 / -1;
+}
+
+.wis-portraits button.wis-person {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 8px 4px;
+  border-radius: var(--radius-m);
+  font-size: var(--font-ui-small);
+  color: var(--text-normal);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.wis-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(76px, 100%);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 50%;
+  color: var(--text-muted);
+  background: var(--background-secondary);
+  font-size: var(--font-ui-large);
+  font-weight: var(--font-semibold);
+}
+
+.wis-people-block .wis-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 25%;
+}
+
+.wis-portraits button.wis-person:hover {
+  background: var(--background-modifier-hover);
+  text-decoration: none;
+}
+
+.wis-people-block button.wis-person[aria-expanded="true"] {
+  background: var(--background-modifier-hover);
+  text-decoration: none;
+  box-shadow: inset 0 0 0 1px var(--interactive-accent);
+  color: var(--text-accent);
+}
+
+.wis-person-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  scroll-margin-block: 48px;
+}
+
+.wis-person-heading button.wis-person-toggle {
+  display: flex;
+  align-items: inherit;
+  gap: inherit;
+  min-width: 0;
+  padding: 0;
+  height: auto;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: normal;
+  text-align: start;
+  cursor: pointer;
+}
+
+.wis-person-toggle span {
+  display: flex;
+  color: var(--text-muted);
+}
+
+.wis-person-heading button.wis-person-toggle:hover,
+.wis-person-toggle:hover span {
+  color: var(--text-accent);
+}
+
+.wis-person-details .wis-profile h3 {
+  font-size: inherit;
+  font-weight: var(--bold-weight);
+  margin-block: var(--size-4-4) var(--size-4-2);
+}
+
+.wis-person-details .wis-connections .who-is-streaming-cast-graph {
+  flex: none;
+  height: clamp(260px, 46vh, 500px);
+}
+
+.wis-profile-bio > p {
+  white-space: pre-line;
+}
+
+.wis-wikipedia-credit {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.wis-person-details .wis-profile-bio {
+  display: flow-root;
+}
+
+.wis-profile-bio[aria-busy="true"] ~ * {
+  display: none;
+}
+
+.wis-person-details .wis-profile-bio[aria-busy="true"] {
+  min-height: var(--wis-previous-profile-height, 0);
+}
+
+.is-mobile .wis-person-details .wis-profile-bio[aria-busy="true"] {
+  min-height: max(var(--wis-previous-profile-height, 0px), 85dvh);
+}
+
+.wis-cast-browser [hidden] {
+  display: none;
+}
+
+.wis-cast-filters select {
+  max-width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.wis-controls input[type="search"] {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+
+:is(button.wis-search-row, .wis-artwork button) {
+  display: flex;
+  gap: var(--size-4-3);
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  padding: var(--size-4-2);
+  background: transparent;
+  box-shadow: none;
+  white-space: normal;
+  text-align: start;
+  cursor: pointer;
+}
+
+button.wis-search-row:is(:hover,:focus-visible), .wis-artwork button:is(:hover,:focus-visible) {
+  background: var(--background-modifier-hover);
+}
+
+.wis-search-row img {
+  width: 58px;
+  border-radius: var(--radius-s);
+}
+
+.wis-search-row small, .wis-portraits small, .wis-credits button.wis-person small {
+  display: block;
+  color: var(--text-muted);
+}
+
+.wis-search-row span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.wis-artwork {
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(132px,1fr));
+  margin-top: var(--size-4-4);
+}
+
+.wis-artwork button {
+  flex-direction: column;
+}
+
+.wis-artwork img {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: contain;
+}
+
+.wis-settings-group,
+.wis-setting-field {
+  --wis-field-width: calc(16 * var(--font-ui-medium));
+}
+
+.wis-settings-group .setting-item:not(.wis-setting-field) > .setting-item-control > :is(input[type="text"], input[type="number"], select:not(.is-measuring)) {
+  box-sizing: border-box;
+  width: var(--wis-field-width);
+  max-width: 100%;
+  flex: 0 1 var(--wis-field-width);
+}
+
+.setting-item.wis-setting-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, var(--wis-field-width));
+  gap: 0 var(--size-4-2);
+  align-items: start;
+}
+
+.setting-item.wis-setting-field.wis-toggle-field {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.wis-setting-field > .setting-item-info {
+  min-width: 0;
+}
+
+.wis-setting-field > .setting-item-control {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--input-height);
+  font-size: var(--font-ui-small);
+}
+
+.wis-setting-field.wis-text-field > .setting-item-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+.wis-setting-field :is(input:not([type="range"]), select:not(.is-measuring)) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.wis-setting-field input[type="range"] {
+  order: -1;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.wis-settings-reset {
+  min-height: var(--input-height);
+}
+
+.wis-setting-error {
+  grid-row: 2;
+  overflow-wrap: anywhere;
+  color: var(--text-error);
+}
+
+.wis-setting-error:empty {
+  display: none;
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+  .wis-settings-group {
+    --wis-field-width: 100%;
+  }
+
+  .wis-credentials .setting-item:not(.wis-setting-field) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--size-4-2);
+  }
+
+  .setting-item.wis-setting-field {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--size-4-2);
+    align-items: center;
+  }
+
+  .wis-setting-field:not(.wis-toggle-field) > .setting-item-control {
+    grid-column: 1 / -1;
+  }
+
+  .wis-toggle-field > .setting-item-control {
+    grid-area: 1 / 3;
+    align-self: start;
+  }
+
+  .wis-settings-reset {
+    grid-area: 1 / 2;
+    align-self: start;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.wis-option-key {
+  color: var(--code-keyword);
+}
+
+.wis-option-boolean {
+  color: var(--code-value);
+}
+
+.wis-option-mode {
+  color: var(--code-string);
+}
+
+.wis-option-comment {
+  color: var(--code-comment);
+}
+
+.wis-option-error {
+  border-bottom: 1px dashed var(--text-error);
 }

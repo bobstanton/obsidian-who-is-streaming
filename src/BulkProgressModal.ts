@@ -7,6 +7,7 @@ export class BulkProgressModal extends Modal {
   currentIndex: number = 0;
   successCount: number = 0;
   failureCount: number = 0;
+  private skipped = 0;
   progressBarEl!: HTMLProgressElement;
   statusEl!: HTMLElement;
   detailsEl!: HTMLElement;
@@ -20,12 +21,14 @@ export class BulkProgressModal extends Modal {
 
   onOpen() {
     const { contentEl } = this;
+
     contentEl.empty();
     contentEl.addClass("who-is-streaming-progress-modal");
 
     contentEl.createEl("h2", { text: this.title });
 
     const progressContainer = contentEl.createDiv({ cls: "progress-container" });
+
     this.progressBarEl = progressContainer.createEl("progress", {
       cls: "progress-bar",
       attr: {
@@ -43,29 +46,39 @@ export class BulkProgressModal extends Modal {
 
     const buttonContainer = contentEl.createDiv({ cls: "progress-buttons" });
     const cancelBtn = buttonContainer.createEl("button", { text: "Cancel" });
+
     cancelBtn.onclick = () => {
-      this.cancelled = true;
+      this.cancel();
       cancelBtn.disabled = true;
-      cancelBtn.textContent = "Cancelling…";
+      cancelBtn.textContent = "Canceling...";
     };
   }
 
   updateProgress(currentFile: string) {
     this.currentIndex++;
     const percentage = Math.round((this.currentIndex / this.totalFiles) * 100);
+
     this.progressBarEl.value = percentage;
     this.updateStatus();
-    this.detailsEl.setText(`Refreshing ${currentFile}`);
+    this.detailsEl.setText(currentFile);
   }
 
   updateStatus() {
     const percentage = Math.round((this.currentIndex / this.totalFiles) * 100);
+
     this.statusEl.setText(
-      `Progress ${this.currentIndex}/${this.totalFiles} (${percentage}%) | ` + `Success ${this.successCount} | Failed ${this.failureCount}`
+      `Progress ${this.currentIndex}/${this.totalFiles} (${percentage}%) | ` + `Success ${this.successCount} | Failed ${this.failureCount}` + (this.skipped ? " | Skipped " + this.skipped : "")
     );
   }
 
-  record(fileName: string, outcome: Outcome) {
+  record(fileName: string, outcome: Outcome | "skipped") {
+    if (outcome === "skipped") {
+      this.skipped++;
+      this.updateStatus();
+
+      return;
+    }
+
     if (outcome.status === "ok") this.recordSuccess();
     else if (outcome.status === "warning") this.recordWarning(fileName, outcome.message);
     else this.recordFailure(fileName, outcome.message);
@@ -96,6 +109,7 @@ export class BulkProgressModal extends Modal {
   updateErrors() {
     if (this.errors.length === 0) {
       this.errorsEl.addClass("hidden");
+
       return;
     }
 
@@ -126,12 +140,14 @@ export class BulkProgressModal extends Modal {
 
   complete() {
     this.detailsEl.setText(
-      `Completed! ${this.successCount} succeeded, ${this.failureCount} failed.`
+      `${this.cancelled ? "Canceled." : "Completed."} ${this.successCount} succeeded, ${this.failureCount} failed.` + (this.skipped ? " Skipped " + this.skipped + "." : "")
     );
     const buttonContainer = this.contentEl.querySelector(".progress-buttons");
+
     if (buttonContainer) {
       buttonContainer.empty();
       const closeBtn = buttonContainer.createEl("button", { text: "Close" });
+
       closeBtn.onclick = () => this.close();
     }
   }
@@ -140,8 +156,14 @@ export class BulkProgressModal extends Modal {
     return this.cancelled;
   }
 
+  private cancel() {
+    this.cancelled = true;
+  }
+
   onClose() {
+    this.cancel();
     const { contentEl } = this;
+
     contentEl.empty();
   }
 }

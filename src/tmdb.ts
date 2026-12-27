@@ -1,8 +1,5 @@
-import { WhoIsStreamingSettings } from "./settings";
 import { isRecord } from "./frontmatterUtils";
-import { POSTER_PROPERTY, TMDB_ID_PROPERTY, TMDB_RATING_PROPERTY, TYPE_PROPERTY } from "./properties";
 import { normaliseTitle } from "./vaultTitles";
-import { NOTE_NAME_FIELD, getFieldSource, getFieldsFrom } from "./fields";
 import { TitleType } from "./titleId";
 
 const IMAGE_URL = "https://image.tmdb.org/t/p/w500";
@@ -34,62 +31,6 @@ export interface TmdbDetails {
   episodes: number | undefined;
 }
 
-export function tmdbOwns(settings: WhoIsStreamingSettings, property: string): boolean {
-  return getFieldSource(settings, property) === "tmdb";
-}
-
-export function getTmdbTemplateVariables(details: TmdbDetails): Record<string, unknown> {
-  return {
-    title: details.title,
-    type: details.type,
-    year: details.year,
-    firstAirYear: details.year,
-    lastAirYear: details.lastAirYear,
-    tmdb_id: `${details.type === "movie" ? "movie" : "tv"}/${details.id}`,
-    tmdb: String(details.id),
-    rating: details.rating,
-    runtime: details.runtime,
-    overview: details.overview ?? "",
-    genres: details.genres,
-    directors: details.directors,
-    cast: details.cast,
-    seasons: details.seasons,
-    episodes: details.episodes,
-  };
-}
-
-export function needsTmdbDetails(frontmatter: Record<string, unknown>, settings: WhoIsStreamingSettings): boolean {
-  return frontmatter[TMDB_ID_PROPERTY] == null
-    || getFieldsFrom(settings, "tmdb").some((field) => field !== NOTE_NAME_FIELD && (field !== POSTER_PROPERTY || settings.posterMode !== "none") && isEmpty(frontmatter[field]));
-}
-
-export function applyTmdbDetails(frontmatter: Record<string, unknown>, details: TmdbDetails, settings: WhoIsStreamingSettings, poster?: string): void {
-  const fill = (property: string, value: unknown) => {
-    if (!isEmpty(value) && tmdbOwns(settings, property)) frontmatter[property] = value;
-  };
-
-  if (frontmatter[TMDB_ID_PROPERTY] == null) frontmatter[TMDB_ID_PROPERTY] = details.id;
-  if (frontmatter[TYPE_PROPERTY] == null) frontmatter[TYPE_PROPERTY] = details.type;
-
-  fill("Year", details.year);
-  fill("Directors", details.directors);
-  fill("Cast", details.cast);
-  fill("Overview", details.overview);
-  fill("Genres", details.genres);
-  fill("Runtime", details.runtime !== undefined ? `${details.runtime} min` : undefined);
-  fill("Seasons", details.seasons);
-  fill("Episodes", details.episodes);
-  fill("Poster", poster);
-
-  if (details.rating !== undefined && tmdbOwns(settings, TMDB_RATING_PROPERTY)) {
-    frontmatter[TMDB_RATING_PROPERTY] = Math.round(details.rating * 10) / 10;
-  }
-}
-
-function isEmpty(value: unknown): boolean {
-  return value == null || value === "" || (Array.isArray(value) && value.length === 0);
-}
-
 export function pickMovie(results: TmdbSearchResult[], title: string, year: number | undefined, tolerance: number): number | undefined {
   const wanted = normaliseTitle(title);
   const named = results.filter((result) =>
@@ -101,7 +42,9 @@ export function pickMovie(results: TmdbSearchResult[], title: string, year: numb
 
   if (close.length <= 1) return close[0]?.id;
 
-  return close.find((result) => result.year === year)?.id;
+  const exact = close.filter(result=>result.year===year);
+
+  return exact.length===1 ? exact[0].id : undefined;
 }
 
 export function parseSearchResults(response: unknown): TmdbSearchResult[] {
@@ -120,7 +63,8 @@ export function parseSearchResults(response: unknown): TmdbSearchResult[] {
 }
 
 export function parseFoundId(type: TitleType, response: unknown): number | undefined {
-  const [first] = records(asRecord(response)[type === "movie" ? "movie_results" : "tv_results"]);
+  const matches = records(asRecord(response)[type === "movie" ? "movie_results" : "tv_results"]);
+  const first=matches.length===1?matches[0]:undefined;
 
   return first ? asNumber(first["id"]) : undefined;
 }
@@ -178,4 +122,91 @@ function yearOf(date: unknown): number | undefined {
   const year = typeof date === "string" ? Number.parseInt(date.slice(0, 4), 10) : Number.NaN;
 
   return Number.isFinite(year) ? year : undefined;
+}
+
+export interface PersonMatch {
+  searchResult?: boolean;
+  maze?: boolean;
+  id: number;
+  name: string;
+  description: string;
+  image?: string;
+}
+
+function personMatch(person: Record<string, unknown>, description: string): PersonMatch[] {
+  const id = asNumber(person.id);
+  const name = asString(person.name);
+  const path = asString(person.profile_path);
+
+  if (!id || !name) return [];
+
+  return [{ id, name, description, image: path ? "https://image.tmdb.org/t/p/w185" + path : undefined }];
+}
+
+export function creditCandidates(response: unknown, director: boolean): PersonMatch[] {
+  const data = asRecord(response);
+  const credits = asRecord(data.credits ?? data);
+
+  return director
+    ? [...records(data.created_by).flatMap(p => personMatch(p, "Creator")),
+      ...records(credits.crew).filter(p => p.job === "Director" || records(p.jobs).some(j => j.job === "Director"))
+        .flatMap(p => personMatch(p, "Director"))]
+    : records(credits.cast).flatMap(p => personMatch(p, asString(p.character) || records(p.roles).map(role => asString(role.character)).filter(Boolean).join(", ") || "Cast"));
+}
+
+function creditKey(name: string, director: boolean) {
+  return (director ? "director:" : "cast:") + name.normalize().toLowerCase();
+}
+
+export function indexCredits(response: unknown) {
+  const index = new Map<string, Map<number, PersonMatch>>();
+
+  for (const director of [true, false]) {
+    for (const match of creditCandidates(response, director)) {
+      const key = creditKey(match.name, director);
+      const matches = index.get(key) ?? new Map<number, PersonMatch>();
+
+      if (!matches.get(match.id)?.image) matches.set(match.id, match);
+      index.set(key, matches);
+    }
+  }
+
+  return (name: string, director: boolean) => [...(index.get(creditKey(name, director))?.values() ?? [])];
+}
+
+export function matchCredits(response: unknown, name: string, director: boolean): PersonMatch[] {
+  return indexCredits(response)(name, director);
+}
+
+export function creditPhoto(matches: PersonMatch[]): string | undefined {
+  return matches.length === 1 ? matches[0].image : undefined;
+}
+
+function departmentLabel(value: unknown): string {
+  const label = asString(value)?.trim() ?? "";
+
+  return label.toLowerCase() === "acting" ? "" : label;
+}
+
+export function parsePeople(response: unknown): PersonMatch[] {
+  return records(asRecord(response).results).flatMap(p => personMatch(p, [
+    departmentLabel(p.known_for_department),
+    ...records(p.known_for).map(title => asString(title.title ?? title.name)),
+  ].filter(Boolean).join(", "))).map(match => ({ ...match, searchResult: true }));
+}
+
+export function parseProfile(response: unknown) {
+  const data = asRecord(response);
+  const [person] = personMatch(data, departmentLabel(data.known_for_department));
+
+  if (!person) return undefined;
+
+  return {
+    ...person,
+    wikiId: asString(asRecord(data.external_ids).wikidata_id),
+    biography: asString(data.biography),
+    birth: asString(data.birthday),
+    birthplace: asString(data.place_of_birth),
+    death: asString(data.deathday),
+  };
 }

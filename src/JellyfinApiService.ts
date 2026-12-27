@@ -1,7 +1,7 @@
 import { requestUrl } from "obsidian";
 import { isRecord } from "./frontmatterUtils";
 import { JellyfinInstance } from "./settings";
-import { TitleType } from "./titleId";
+import { numericId, type TitleType } from "./titleId";
 
 interface JellyfinItem {
   Name: string;
@@ -38,6 +38,7 @@ export interface JellyfinAvailability {
 
 export interface JellyfinLibraryItem {
   tmdbId: number;
+  tvdbId?: number;
   wrongTmdbId?: number;
   type: TitleType;
   name: string;
@@ -49,7 +50,7 @@ export interface JellyfinLibraryItem {
   lastPlayed?: string;
 }
 
-export type TmdbIdResolver = (ids: { type: TitleType; imdbId?: string; tvdbId?: string }) => Promise<number | undefined>;
+export type TmdbIdResolver = (ids: { type: TitleType; imdbId?: string; tvdbId?: number }) => Promise<number | undefined>;
 
 const LIBRARY_CACHE_MS = 5 * 60 * 1000;
 
@@ -92,6 +93,7 @@ export default class JellyfinApiService {
 
       items.push({
         tmdbId,
+        tvdbId: item.Type === "Series" ? numericId(item.ProviderIds?.Tvdb) : undefined,
         wrongTmdbId: stored !== tmdbId ? stored : undefined,
         type: item.Type === "Movie" ? "movie" : "series",
         name: item.Name,
@@ -130,8 +132,8 @@ export default class JellyfinApiService {
     return { ...item, episodes: await this.listEpisodes(instance, item.itemId) };
   }
 
-  async checkAvailability(instances: JellyfinInstance[], tmdbId: number, type: TitleType): Promise<JellyfinAvailability[]> {
-    return Promise.all(instances.map(async (instance) => {
+  async checkAvailability(instances: JellyfinInstance[], tmdbId: number, type: TitleType) {
+    const results = await Promise.all(instances.map(async (instance) => {
       try {
         const library = await this.listLibrary(instance);
         const found = library.find((item) => item.type === type && item.tmdbId === tmdbId);
@@ -140,9 +142,13 @@ export default class JellyfinApiService {
       } catch (error: unknown) {
         console.error(`Jellyfin request to ${instance.name} failed:`, error);
 
-        return toAvailability(instance.name, undefined);
+        return undefined;
       }
     }));
+    const availability = results.filter((item): item is JellyfinAvailability => item !== undefined);
+    const failed = instances.filter((_, index) => !results[index]).map(instance => instance.name);
+
+    return { availability, warning: failed.length ? "Could not check Jellyfin on " + failed.join(", ") + "." : undefined };
   }
 
   private async getTmdbId(item: JellyfinItem): Promise<number | undefined> {
@@ -162,7 +168,7 @@ export default class JellyfinApiService {
         tmdbId = await this.tmdbIdResolver({
           type: item.Type === "Movie" ? "movie" : "series",
           imdbId: item.ProviderIds?.Imdb,
-          tvdbId: item.ProviderIds?.Tvdb,
+          tvdbId: numericId(item.ProviderIds?.Tvdb),
         }) ?? stored;
       } catch (error: unknown) {
         console.debug(`Jellyfin: could not check the TMDB ID of ${item.Name}`, error);

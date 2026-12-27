@@ -1,39 +1,45 @@
+import { peopleEditor } from "./peopleEditor";
+import { Providers } from "./providers";
+import { sharesId } from "./searchResults";
+import { Identity, ID_PROPERTIES, titleIdentity, titleKey } from "./titleId";
+import { type Title, identifiers, mergeIdentity } from "./catalog";
+import { migrateProviders } from "./providerSettings";
+import { syncCountry } from "./availability";
+import { People } from "./People";
 import { ItemView, Notice, Plugin, TFile } from "obsidian";
-import { Show } from "streaming-availability";
 import { WhoIsStreamingSettingsTab } from "./WhoIsStreamingSettingsTab";
 import { TitleSelectModal } from "./TitleSelectModal";
 import { previewPlan } from "./PreviewRefreshModal";
 import StreamingAvailabilityApiService from "./StreamingAvailabilityApiService";
-import JellyfinApiService, { JellyfinAvailability } from "./JellyfinApiService";
+import JellyfinApiService from "./JellyfinApiService";
 import { TitlesBasesView, TitlesViewType } from "./TitlesBasesView";
 import { CastGraphBasesView, CastGraphViewType } from "./CastGraphBasesView";
 import { StatsBasesView, StatsViewType } from "./StatsBasesView";
 import { DiscoverBasesView, DiscoverViewType } from "./DiscoverBasesView";
 import TmdbApiService from "./TmdbApiService";
 import { TmdbNotes } from "./TmdbNotes";
-import { JellyfinNotes } from "./JellyfinNotes";
+import { JellyfinNotes, applyJellyfin } from "./JellyfinNotes";
 import { registerCommands } from "./commands";
 import { runBulkOperation } from "./bulk";
-import { DEFAULT_FIELD_SOURCES, NOTE_NAME_FIELD, getFieldsFrom } from "./fields";
+import { DEFAULT_FIELD_SOURCES } from "./fields";
 import { isRecord } from "./frontmatterUtils";
 import { applyLeavingFromShow, updateLeavingSoon } from "./leavingSoon";
 import { parseLastSynced } from "./lastSynced";
-import { downloadPoster, readTitleId } from "./notes";
 import { Outcome, failed, warned } from "./outcome";
-import { LAST_SYNCED_PROPERTY, LETTERBOXD_PROPERTY, POSTER_PROPERTY, TMDB_ID_PROPERTY, WATCHED_PROPERTY } from "./properties";
+import { LAST_SYNCED_PROPERTY, LETTERBOXD_PROPERTY } from "./properties";
 import { WhoIsStreamingSettings, DEFAULT_SETTINGS, JellyfinInstance, isJellyfinInstanceComplete } from "./settings";
-import { buildRefreshFields, getEnabledFields, isRefreshFieldEnabled } from "./refreshFields";
-import { getShowTemplateVariables, renderFileName } from "./templates";
-import { getFrontmatter, getNoteTitle, getNoteYear, getVaultTitles, guessImportFolder, normaliseTitle } from "./vaultTitles";
-import { addWatchDates, applyJellyfinRuntime, applyJellyfinWatchHistory, toDayString } from "./watchHistory";
-import { TitleType, showTitleId } from "./titleId";
-import { RefreshPlan, applyPlan, combinePlans } from "./refreshPlan";
-import { applyNoteTemplate, createTitleNote, propertyVariables } from "./titleNotes";
+import { renderFileName } from "./templates";
+import { getFrontmatter, getNoteTitle, getNoteYear, getVaultTitles, guessImportFolder, normaliseTitle, vaultTitleLookup } from "./vaultTitles";
+import { addWatchDates, toDayString } from "./watchHistory";
+import { RefreshPlan, applyPlan } from "./refreshPlan";
+import { applyNoteTemplate, createTitleNote } from "./titleNotes";
 import { RefreshReporter, describeError } from "./refreshReporter";
 
 type TitleListView = TitlesBasesView | StatsBasesView;
 
 export default class WhoIsStreamingPlugin extends Plugin {
+  providers!: Providers;
+  people!: People;
   settings!: WhoIsStreamingSettings;
   streamingAvailabilityApi!: StreamingAvailabilityApiService;
   jellyfinApiService!: JellyfinApiService;
@@ -41,12 +47,14 @@ export default class WhoIsStreamingPlugin extends Plugin {
   tmdbNotes!: TmdbNotes;
   jellyfinNotes!: JellyfinNotes;
   private titlesViews = new Set<TitlesBasesView>();
+  readonly discoverViews = new Set<DiscoverBasesView>();
   private statsViews = new Set<StatsBasesView>();
 
   async onload() {
     await this.loadSettings();
     this.setupApiClient();
     this.tmdbApi = new TmdbApiService(this.settings);
+    this.providers = new Providers(this);
     this.tmdbNotes = new TmdbNotes(this);
     this.jellyfinApiService = new JellyfinApiService();
     this.jellyfinApiService.tmdbIdResolver = async (ids) =>
@@ -54,28 +62,22 @@ export default class WhoIsStreamingPlugin extends Plugin {
     this.jellyfinNotes = new JellyfinNotes(this);
 
     this.addSettingTab(new WhoIsStreamingSettingsTab(this.app, this));
+    this.people = new People(this);
+    this.registerEditorExtension(peopleEditor);
     this.registerViews();
     registerCommands(this);
-    this.app.workspace.onLayoutReady(() => void this.getGenres());
 
-    const ribbon = this.addRibbonIcon("popcorn", "Who is streaming", async () => {
-      try {
-        ribbon.addClass("who-is-streaming-ribbon-disabled");
-
-        await this.searchActiveNote();
-      } finally {
-        ribbon.removeClass("who-is-streaming-ribbon-disabled");
-      }
-    });
+    this.addRibbonIcon("popcorn", "Who is streaming", () => this.searchActiveNote());
   }
 
   onunload() {
+    this.providers.posters.close();
     this.jellyfinApiService.clearCache();
   }
 
   private registerViews(): void {
     this.registerBasesView(TitlesViewType, {
-      name: "Titles",
+      name: "Movie and TV library",
       icon: "film",
       factory: (controller, scrollEl) => new TitlesBasesView(controller, scrollEl, this),
       options: (config) => TitlesBasesView.getViewOptions(config),
@@ -84,19 +86,19 @@ export default class WhoIsStreamingPlugin extends Plugin {
     this.registerBasesView(CastGraphViewType, {
       name: "Cast graph",
       icon: "waypoints",
-      factory: (controller, scrollEl) => new CastGraphBasesView(controller, scrollEl),
+      factory: (controller, scrollEl) => new CastGraphBasesView(controller, scrollEl, this.people),
       options: CastGraphBasesView.getViewOptions,
     });
 
     this.registerBasesView(StatsViewType, {
-      name: "Title stats",
+      name: "Viewing stats",
       icon: "chart-column",
       factory: (controller, scrollEl) => new StatsBasesView(controller, scrollEl, this),
       options: StatsBasesView.getViewOptions,
     });
 
     this.registerBasesView(DiscoverViewType, {
-      name: "Streaming discover",
+      name: "Discover movies and TV",
       icon: "telescope",
       factory: (controller, scrollEl) => new DiscoverBasesView(controller, scrollEl, this),
       options: (config) => DiscoverBasesView.getViewOptions(config, this.settings),
@@ -111,12 +113,23 @@ export default class WhoIsStreamingPlugin extends Plugin {
     const loadedData: unknown = await this.loadData();
     const loaded = isRecord(loadedData) ? loadedData : {};
 
+    if (!("portraitMode" in loaded) && loaded["cachePhotos"] === false) loaded["portraitMode"] = "remote";
+    delete loaded["cachePhotos"];
+    delete loaded["streamingFallback"];
+    delete loaded["addPeopleBlock"];
+    delete loaded["registerPeopleLists"];
     this.settings = Object.assign({}, DEFAULT_SETTINGS, loaded);
 
-    this.settings.fieldSources = { ...DEFAULT_FIELD_SOURCES, ...(isRecord(loaded["fieldSources"]) ? loaded["fieldSources"] : {}) };
+    this.settings.fieldSources = {
+      ...DEFAULT_FIELD_SOURCES,
+      ...(isRecord(loaded["fieldSources"]) ? loaded["fieldSources"] : {}),
+    };
 
-    const services = Object.values(this.settings.streamingServicesToSync ?? {})
-      .filter((service) => isRecord(service) && typeof service.id === "string");
+    migrateProviders(this.settings, loaded);
+    syncCountry(this.settings);
+    const services = Object.values(this.settings.streamingServicesToSync ?? {}).filter(
+      (service) => isRecord(service) && typeof service.id === "string",
+    );
 
     this.settings.streamingServicesToSync = Object.fromEntries(services.map((service) => [service.id, service]));
   }
@@ -165,19 +178,8 @@ export default class WhoIsStreamingPlugin extends Plugin {
     return null;
   }
 
-  async getGenres(): Promise<{ id: string; name: string }[]> {
-    const fetchedBefore = this.settings.genresCacheAsOf;
-    const genres = await this.streamingAvailabilityApi.getGenres();
-
-    if (this.settings.genresCacheAsOf !== fetchedBefore) {
-      await this.saveSettings();
-    }
-
-    return genres;
-  }
-
   async checkLeavingSoon(): Promise<void> {
-    const loadingNotice = new Notice("Checking what's leaving soon…", 0);
+    const loadingNotice = new Notice("Checking what's leaving soon...", 0);
 
     try {
       const summary = await updateLeavingSoon(this.app, this.streamingAvailabilityApi);
@@ -188,19 +190,19 @@ export default class WhoIsStreamingPlugin extends Plugin {
       if (summary.leaving.length === 0) {
         const cleared = summary.cleared > 0 ? ` Cleared ${summary.cleared} that are no longer leaving.` : "";
 
-        new Notice(`Nothing in your vault is leaving your services soon.${cleared}`, 8000);
+        new Notice(`No titles in the vault are leaving the selected services soon.${cleared}`, 8000);
 
         return;
       }
 
-      const lines = summary.leaving.slice(0, 5).map((title) =>
-        `${title.file.basename}: ${title.services.join(", ")}, ${title.date ?? "soon"}`
-      );
+      const lines = summary.leaving
+        .slice(0, 5)
+        .map((title) => `${title.file.basename}: ${title.services.join(", ")}, ${title.date ?? "soon"}`);
 
-      if (summary.leaving.length > 5) lines.push(`…and ${summary.leaving.length - 5} more`);
+      if (summary.leaving.length > 5) lines.push(`And ${summary.leaving.length - 5} more`);
       const partial = summary.complete ? "" : "\nOnly the soonest departures were checked.";
 
-      new Notice(`${summary.leaving.length} in your vault leaving soon:\n${lines.join("\n")}${partial}`, 15000);
+      new Notice(`Leaving soon (${summary.leaving.length}):\n${lines.join("\n")}${partial}`, 15000);
     } catch (error: unknown) {
       loadingNotice.hide();
       new Notice(`❌ Could not check what's leaving: ${await this.describeApiError(error)}`, 10000);
@@ -208,65 +210,62 @@ export default class WhoIsStreamingPlugin extends Plugin {
     }
   }
 
-  async createNoteForTitle(show: Show): Promise<TFile | undefined> {
-    try {
-      const { type } = showTitleId(show);
-      const file = await createTitleNote(this.app, this.settings, {
-        title: show.title,
-        type,
-        year: show.releaseYear ?? show.firstAirYear,
-        folder: guessImportFolder(this.app),
-        variables: getShowTemplateVariables(show),
-        write: [],
-      });
-      const warning = await this.refreshNote(file, show);
+  private addingTitles = new Map<string, Promise<TFile | undefined>>();
 
-      new Notice(warning ? `Added ${file.basename}. ${warning}` : `Added ${file.basename}`, warning ? 10000 : undefined);
+  createNoteForTitle(title: Title): Promise<TFile | undefined> {
+    if (!title.tmdbId) return this.addTitle(title);
+    const key = titleKey({ type: title.type, tmdbId: title.tmdbId });
+    const pending = this.addingTitles.get(key);
+
+    if (pending) return pending;
+    const adding = this.addTitle(title).finally(() => this.addingTitles.delete(key));
+
+    this.addingTitles.set(key, adding);
+
+    return adding;
+  }
+
+  private async addTitle(title: Title): Promise<TFile | undefined> {
+    try {
+      const data = await this.providers.resolve(title, {}, true, title);
+      const existing = vaultTitleLookup(this.app)({ ...title, ...data.id });
+
+      if (existing) return existing.file;
+      const file = await createTitleNote(this.app, this.settings, {
+        title: title.title,
+        kind: "streaming",
+        type: title.type,
+        year: title.year,
+        folder: guessImportFolder(this.app),
+        variables: data.variables,
+        write: [(fm) => Object.assign(fm, identifiers(data.id))],
+      });
+      const warning = await applyPlan(this.app, file, await this.planRefresh(file, data));
+
+      new Notice(warning ? "Added " + file.basename + ". " + warning : "Added " + file.basename);
 
       return file;
-    } catch (error: unknown) {
-      new Notice(`❌ Could not add "${show.title}": ${describeError(error)}`, 10000);
-      console.error("Adding a note from Streaming discover failed:", error);
-
-      return undefined;
+    } catch (error) {
+      new Notice("Could not add title. " + describeError(error));
     }
   }
 
-  async searchActiveNote(): Promise<void> {
-    if (!this.streamingAvailabilityApi.validateApiKey()) return;
-
+  searchActiveNote() {
     const file = this.app.workspace.getActiveFile();
 
-    if (!file) {
-      new Notice("No active note");
+    if (!file) return;
+    const query = getNoteTitle(file, getFrontmatter(this.app, file));
 
-      return;
-    }
+    new TitleSelectModal(this.app, this.providers, query, (title) => void this.identifyNote(file, title)).open();
+  }
 
-    const loadingNotice = new Notice(`🔍 Searching for "${file.basename}"…`, 0);
+  private refreshId(file: TFile) {
+    const fm = getFrontmatter(this.app, file);
 
-    try {
-      const results = await this.streamingAvailabilityApi.searchForShowsByTitle(file.basename);
-
-      loadingNotice.hide();
-
-      if (results.length === 0) {
-        new Notice(`No titles found for "${file.basename}"`, 5000);
-      } else if (results.length === 1) {
-        await this.identifyNote(file, results[0]);
-      } else {
-        new TitleSelectModal(this.app, results, (selected: Show) => void this.identifyNote(file, selected)).open();
-      }
-    } catch (error: unknown) {
-      loadingNotice.hide();
-      new Notice(`❌ Search failed: ${await this.describeApiError(error)}`, 10000);
-      console.error("Search failed:", error);
-    }
+    return fm.Type === "series" || fm.Type === "movie" ? titleIdentity(fm) : undefined;
   }
 
   async refreshActiveNote(): Promise<void> {
-    if (!this.streamingAvailabilityApi.validateApiKey()) return;
-
     const file = this.app.workspace.getActiveFile();
 
     if (!file) {
@@ -275,20 +274,14 @@ export default class WhoIsStreamingPlugin extends Plugin {
       return;
     }
 
-    const reporter = new RefreshReporter("Streaming Availability");
-    const id = readTitleId(this.app, file);
+    const id = this.refreshId(file);
 
-    if (!id) {
-      reporter.done(failed("This note has no TMDB ID or type"));
+    if (!id) return this.searchActiveNote();
 
-      return;
-    }
+    const reporter = new RefreshReporter();
 
     try {
-      const show = await this.streamingAvailabilityApi.getShowByTmdbId(id.type, id.tmdbId, false, true);
-
-      if (!show) reporter.done(failed("Title not found"));
-      else await this.refreshWithPreview(file, show, reporter);
+      await this.refreshWithPreview(file, id, reporter);
     } catch (error: unknown) {
       reporter.fail(error, await this.describeApiError(error));
     }
@@ -297,22 +290,24 @@ export default class WhoIsStreamingPlugin extends Plugin {
   getBulkTargets(): { files: TFile[]; scope: string } {
     const view = this.getActiveTitleListView();
 
-    return { files: view ? view.getDisplayedFiles() : getVaultTitles(this.app).map((title) => title.file), scope: view ? "this base" : "your vault" };
+    return {
+      files: view ? view.getDisplayedFiles() : getVaultTitles(this.app).map((title) => title.file),
+      scope: view ? "this base" : "the vault",
+    };
   }
 
   async bulkRefresh(): Promise<void> {
-    if (!this.streamingAvailabilityApi.validateApiKey()) return;
-
     const { files: candidates, scope } = this.getBulkTargets();
-    const files = candidates.filter((file) => readTitleId(this.app, file) !== undefined);
+    const files = candidates.filter((file) => this.refreshId(file) !== undefined);
 
     if (files.length === 0) {
-      new Notice(`No titles with a TMDB ID found in ${scope}`);
+      new Notice(`No identified titles found in ${scope}`);
 
       return;
     }
 
-    const lastSynced = (file: TFile) => parseLastSynced(getFrontmatter(this.app, file)[LAST_SYNCED_PROPERTY]) ?? Number.MIN_SAFE_INTEGER;
+    const lastSynced = (file: TFile) =>
+      parseLastSynced(getFrontmatter(this.app, file)[LAST_SYNCED_PROPERTY]) ?? Number.MIN_SAFE_INTEGER;
     const ordered = [...files].sort((a, b) => lastSynced(a) - lastSynced(b));
     const toRefresh = this.settings.bulkRefreshLimit > 0 ? ordered.slice(0, this.settings.bulkRefreshLimit) : ordered;
 
@@ -321,24 +316,21 @@ export default class WhoIsStreamingPlugin extends Plugin {
     }
 
     await this.runStreamingBulk(toRefresh, "Bulk refresh", async (file) => {
-      const id = readTitleId(this.app, file);
+      const id = this.refreshId(file);
 
-      if (!id) return failed("No TMDB ID or type");
+      if (!id) return failed("Missing title ID");
 
-      return this.refreshById(file, id.type, id.tmdbId);
+      return this.refreshById(file, id);
     });
   }
 
   getImportedNotesToRefresh(): TFile[] {
     return getVaultTitles(this.app)
-      .filter((title) => title.frontmatter[TMDB_ID_PROPERTY] == null
-        || (typeof title.frontmatter[LETTERBOXD_PROPERTY] === "string" && title.frontmatter[LAST_SYNCED_PROPERTY] == null))
+      .filter(({ frontmatter: fm }) => typeof fm[LETTERBOXD_PROPERTY] === "string" && fm[LAST_SYNCED_PROPERTY] == null)
       .map((title) => title.file);
   }
 
   async refreshImportedNotes(): Promise<void> {
-    if (!this.streamingAvailabilityApi.validateApiKey()) return;
-
     const imported = this.getImportedNotesToRefresh();
     const limit = this.settings.bulkRefreshLimit;
     const files = limit > 0 ? imported.slice(0, limit) : imported;
@@ -352,36 +344,24 @@ export default class WhoIsStreamingPlugin extends Plugin {
       const title = getNoteTitle(file, frontmatter);
       const year = getNoteYear(file, frontmatter);
 
-      const stored = frontmatter[TMDB_ID_PROPERTY];
-      const tmdbId = typeof stored === "number" ? stored
-        : this.tmdbApi.isConfigured() ? await this.tmdbApi.findMovieId(title, year) : undefined;
+      const stored = titleIdentity(frontmatter);
 
-      if (tmdbId !== undefined) {
-        const outcome = await this.refreshById(file, "movie", tmdbId);
-
-        if (outcome.status !== "failed" || typeof stored === "number") return outcome;
-      }
-
+      if (stored) return this.refreshById(file, stored);
       const wanted = normaliseTitle(title);
-      const matches = (await this.streamingAvailabilityApi.searchForShowsByTitle(title)).filter((show) =>
-        show.showType === "movie"
-        && normaliseTitle(show.title) === wanted
-        && (year === undefined || show.releaseYear === year)
+      const matches = (await this.providers.search(title, "auto", "movie")).filter(
+        (t) => normaliseTitle(t.title) === wanted && (year === undefined || t.year === year),
       );
 
-      if (matches.length === 0) return failed("No exact match found");
-      if (matches.length > 1) return failed(`${matches.length} possible matches; use Search on this note`);
+      if (matches.length !== 1) return failed("No unique match. Run Search on this note.");
 
-      return warned(await this.refreshNote(file, matches[0]));
+      return this.refreshById(file, matches[0]);
     });
   }
 
-  private async refreshById(file: TFile, type: TitleType, tmdbId: number): Promise<Outcome> {
-    const show = await this.streamingAvailabilityApi.getShowByTmdbId(type, tmdbId, false);
+  private async refreshById(file: TFile, id: Identity): Promise<Outcome> {
+    const data = await this.providers.resolve(id, getFrontmatter(this.app, file));
 
-    if (!show) return failed("Title not found");
-
-    return warned(await this.refreshNote(file, show));
+    return warned(await applyPlan(this.app, file, await this.planRefresh(file, data)));
   }
 
   private runStreamingBulk(files: TFile[], title: string, processFile: (file: TFile) => Promise<Outcome>): Promise<void> {
@@ -394,21 +374,23 @@ export default class WhoIsStreamingPlugin extends Plugin {
     return apiMessage || describeError(error);
   }
 
-  private async identifyNote(file: TFile, show: Show): Promise<void> {
-    const reporter = new RefreshReporter("Streaming Availability");
+  private async identifyNote(file: TFile, show: Title): Promise<void> {
+    const reporter = new RefreshReporter();
 
     try {
-      if (!await this.refreshWithPreview(file, show, reporter)) return;
-      const current = this.app.vault.getFileByPath(file.path) ?? file;
-
-      await applyNoteTemplate(this.app, this.settings, current, { ...getShowTemplateVariables(show), ...propertyVariables(getFrontmatter(this.app, current)) });
+      await this.refreshWithPreview(file, show, reporter, show);
     } catch (error: unknown) {
       reporter.fail(error, await this.describeApiError(error));
     }
   }
 
-  private async refreshWithPreview(file: TFile, show: Show, reporter: RefreshReporter): Promise<boolean> {
-    const plan = await this.planRefresh(file, show);
+  private async refreshWithPreview(file: TFile, id: Identity, reporter: RefreshReporter, seed?: Title): Promise<void> {
+    const current = getFrontmatter(this.app, file);
+    const existing = this.refreshId(file);
+
+    if (seed && existing && sharesId(id, existing)) mergeIdentity(id, existing);
+    const data = await this.providers.resolve(id, current, true, seed);
+    const plan = await this.planRefresh(file, data, !!seed);
     let accepted: Set<string> | undefined;
 
     if (this.settings.showPreviewDialog) {
@@ -418,68 +400,44 @@ export default class WhoIsStreamingPlugin extends Plugin {
       if (!accepted) {
         reporter.cancel();
 
-        return false;
+        return;
       }
     }
 
     reporter.done(warned(await applyPlan(this.app, file, plan, accepted)));
-
-    return true;
   }
 
-  async refreshNote(file: TFile, show: Show): Promise<string | undefined> {
-    return applyPlan(this.app, file, await this.planRefresh(file, show));
-  }
+  private async planRefresh(file: TFile, data: Awaited<ReturnType<Providers["resolve"]>>, identifying = false): Promise<RefreshPlan> {
+    const { id, fields, variables } = data;
+    const s = this.settings;
+    const jelly = id.tmdbId
+      ? await this.jellyfinApiService.checkAvailability(this.getJellyfinInstances(), id.tmdbId, id.type)
+      : { availability: [], warning: undefined };
+    const template = id.type === "movie" ? s.noteNameFormat : s.noteNameFormatSeries;
 
-  private async planRefresh(file: TFile, show: Show): Promise<RefreshPlan> {
-    const { tmdbId, type } = showTitleId(show);
-    const enabledFields = getEnabledFields(this.settings);
-    const jellyfinAvailability = await this.jellyfinApiService.checkAvailability(this.getJellyfinInstances(), tmdbId, type);
-    const template = this.getNameTemplate(show);
-    const posterUrl = show.imageSet?.verticalPoster?.w480;
-    const plan: RefreshPlan = {
-      heading: show.title,
-      details: `${type === "movie" ? "Movie" : "Series"} • ${show.releaseYear ?? show.firstAirYear ?? ""}`,
-      posterUrl: show.imageSet?.verticalPoster?.w240,
-      newName: enabledFields.includes(NOTE_NAME_FIELD) && template.length > 0 ? await renderFileName(template, getShowTemplateVariables(show)) : undefined,
-      writers: [(frontmatter) => {
-        this.writeFields(frontmatter, show, jellyfinAvailability, enabledFields);
-        applyLeavingFromShow(frontmatter, this.settings, show);
-        applyJellyfinWatchHistory(frontmatter, jellyfinAvailability, this.settings);
-        applyJellyfinRuntime(frontmatter, jellyfinAvailability, this.settings);
-      }],
-      posterDownload: this.settings.posterMode === "local" && posterUrl && enabledFields.includes(POSTER_PROPERTY)
-        ? () => downloadPoster(this.app, this.settings, tmdbId, posterUrl)
-        : undefined,
+    return {
+      heading: data.title || file.basename,
+      details: [id.type === "movie" ? "Movie" : "Series", data.year].filter(Boolean).join(" - "),
+      newName: data.name && template ? await renderFileName(template, variables) : undefined,
+      posterUrl: data.poster,
+      posterDownload: data.download,
+      warning: [data.warning, jelly.warning].filter(Boolean).join(" ") || undefined,
+      writers: [
+        (fm) => {
+          if (identifying) {
+            for (const key of ID_PROPERTIES) delete fm[key];
+          }
+
+          Object.assign(fm, fields);
+          if (data.show) applyLeavingFromShow(fm, s, data.show);
+          applyJellyfin(fm, s, jelly.availability);
+        },
+      ],
+      afterWrite: async (first, properties) => {
+        if (first || (identifying && s.noteTemplateFile.trim()))
+          await applyNoteTemplate(this.app, s, file, variables, properties);
+      },
     };
-
-    if (!this.tmdbNotes.isConfigured() || getFieldsFrom(this.settings, "tmdb").length === 0) return plan;
-
-    try {
-      const tmdb = await this.tmdbNotes.plan(file, { type, tmdbId });
-
-      return "plan" in tmdb ? combinePlans(plan, tmdb.plan) : { ...plan, warning: `TMDB fields not refreshed: ${tmdb.failure}` };
-    } catch (error: unknown) {
-      console.error(`TMDB refresh failed for ${file.path}:`, error);
-
-      return { ...plan, warning: "TMDB fields not refreshed" };
-    }
-  }
-
-  private writeFields(frontmatter: Record<string, unknown>, show: Show, jellyfinAvailability: JellyfinAvailability[], enabledFields: string[]): void {
-    for (const field of buildRefreshFields(this.settings, show, jellyfinAvailability)) {
-      const existing = frontmatter[field.name];
-
-      if (field.name === WATCHED_PROPERTY && existing !== undefined && typeof existing !== "boolean") continue;
-
-      if (field.always || isRefreshFieldEnabled(this.settings, field.enabledBy || field.name, enabledFields)) {
-        frontmatter[field.name] = field.value;
-      }
-    }
-  }
-
-  private getNameTemplate(show: Show): string {
-    return show.showType === "movie" ? this.settings.noteNameFormat : this.settings.noteNameFormatSeries;
   }
 
   async markWatchedToday(file: TFile): Promise<void> {

@@ -2,8 +2,8 @@ import { App, TFile, getFrontMatterInfo, normalizePath } from "obsidian";
 import { addWatchDates, isWatched } from "./watchHistory";
 import { LETTERBOXD_PROPERTY, LIKED_PROPERTY, MY_RATING_PROPERTY, TMDB_ID_PROPERTY, TYPE_PROPERTY, WATCHED_PROPERTY, WATCHLIST_PROPERTY, YEAR_PROPERTY } from "./properties";
 import { getFrontmatter, getVaultTitles, normaliseTitle, usesTenPointRatings } from "./vaultTitles";
-import { TitleType, toTitleType } from "./titleId";
-import { LetterboxdFilm, LetterboxdLibrary, filmKey } from "./letterboxdFiles";
+import { numericId, TitleType, toTitleType } from "./titleId";
+import { compatibleFilm, LetterboxdFilm, LetterboxdLibrary } from "./letterboxdFiles";
 import { FrontmatterWriter } from "./frontmatterUtils";
 import { WhoIsStreamingSettings } from "./settings";
 import { createTitleNote } from "./titleNotes";
@@ -55,48 +55,61 @@ const MAX_YEAR_DIFFERENCE = 5;
 export function planImport(app: App, library: LetterboxdLibrary, options: ImportOptions): ImportPlan {
   const byTmdb = new Map<number, TFile>();
   const byUri = new Map<string, TFile>();
-  const byTitle = new Map<string, TFile>();
-  const byName = new Map<string, { file: TFile; year: number | undefined }[]>();
+  const byName = new Map<string, { file: TFile; year?: number }[]>();
+  const identities = new Map<TFile, Pick<LetterboxdFilm, "tmdbId" | "uri">>();
 
   for (const title of getVaultTitles(app)) {
-    const tmdbId = title.frontmatter[TMDB_ID_PROPERTY];
+    if (title.frontmatter[TYPE_PROPERTY] === "series") continue;
+    const tmdbId = numericId(title.frontmatter[TMDB_ID_PROPERTY]);
 
-    if (typeof tmdbId === "number" && title.frontmatter[TYPE_PROPERTY] !== "series") byTmdb.set(tmdbId, title.file);
-    const uri = title.frontmatter[LETTERBOXD_PROPERTY];
+    if (tmdbId) byTmdb.set(tmdbId, title.file);
+    const value = title.frontmatter[LETTERBOXD_PROPERTY];
+    const uri = typeof value === "string" && value !== "imported" ? value : undefined;
 
-    if (typeof uri === "string") byUri.set(uri, title.file);
+    if (uri) byUri.set(uri, title.file);
+    identities.set(title.file, { tmdbId, uri });
+    const name = normaliseTitle(title.title);
 
-    if (title.frontmatter[TYPE_PROPERTY] !== "series") {
-      byTitle.set(filmKey(title.title, title.year), title.file);
-      const name = normaliseTitle(title.title);
-
-      byName.set(name, [...(byName.get(name) ?? []), { file: title.file, year: title.year }]);
-    }
+    byName.set(name, [...(byName.get(name) ?? []), { file: title.file, year: title.year }]);
   }
 
   const included = library.films.filter((film) => film.watched || !film.onWatchlist || options.includeWatchlist);
   const matches = new Map<LetterboxdFilm, TFile>();
 
-  for (const film of included) {
-    const exact = (film.tmdbId !== undefined ? byTmdb.get(film.tmdbId) : undefined)
-      ?? (film.uri ? byUri.get(film.uri) : undefined)
-      ?? byTitle.get(filmKey(film.name, film.year));
+  const claimed = new Set<string>();
+  const eligible = (file: TFile, film: LetterboxdFilm) => {
+    const identity = identities.get(file);
 
-    if (exact) matches.set(film, exact);
+    return identity && !claimed.has(file.path) && compatibleFilm(identity, film.tmdbId, film.uri);
+  };
+  const claim = (film: LetterboxdFilm, file: TFile) => {
+    matches.set(film, file);
+    claimed.add(file.path);
+  };
+
+  for (const film of included) {
+    const exact = (film.tmdbId && byTmdb.get(film.tmdbId)) || (film.uri && byUri.get(film.uri));
+
+    if (exact && eligible(exact, film)) claim(film, exact);
   }
 
-  const claimed = new Set([...matches.values()].map((file) => file.path));
+  for (const film of included) {
+    if (matches.has(film)) continue;
+    const exact = byName.get(normaliseTitle(film.name))?.filter(c => c.year === film.year && eligible(c.file, film));
+
+    if (exact?.length === 1) claim(film, exact[0].file);
+  }
+
   let yearMismatches = 0;
 
   for (const film of included) {
     if (matches.has(film)) continue;
     const candidates = (byName.get(normaliseTitle(film.name)) ?? []).filter((candidate) =>
-      !claimed.has(candidate.file.path)
+      eligible(candidate.file, film)
       && (film.year === undefined || candidate.year === undefined || Math.abs(film.year - candidate.year) <= MAX_YEAR_DIFFERENCE));
 
     if (candidates.length !== 1) continue;
-    matches.set(film, candidates[0].file);
-    claimed.add(candidates[0].file.path);
+    claim(film, candidates[0].file);
     yearMismatches++;
   }
 
@@ -135,7 +148,7 @@ export async function runImport(app: App, plan: ImportPlan, options: ImportOptio
 
   if (options.enricher) {
     for (const title of getVaultTitles(app)) {
-      const tmdbId = title.frontmatter[TMDB_ID_PROPERTY];
+      const tmdbId = numericId(title.frontmatter[TMDB_ID_PROPERTY]);
 
       if (typeof tmdbId === "number" && title.frontmatter[TYPE_PROPERTY] !== "series") context.byTmdb.set(tmdbId, title.file);
     }
@@ -171,26 +184,39 @@ async function importFilm(context: ImportContext, item: ImportPlanItem): Promise
 
   let existing = item.existing;
 
-  if (enricher && !existing) {
+  const stored = existing && numericId(getFrontmatter(app, existing)[TMDB_ID_PROPERTY]);
+
+  if (enricher && !stored) {
     film.tmdbId ??= await quietly(() => enricher.findMovieId(film.name, film.year));
-    if (film.tmdbId !== undefined) existing = context.byTmdb.get(film.tmdbId);
+    if (film.tmdbId) existing = context.byTmdb.get(film.tmdbId) ?? existing;
   }
 
-  if (existing) {
-    const details = enricher ? await prepareDetails(context, enricher, film, existing) : undefined;
+  const current = existing ? getFrontmatter(app, existing) : {};
 
+  if (stored && film.tmdbId && stored !== film.tmdbId) throw new Error("The title ID changed during import.");
+  const id = stored ?? film.tmdbId;
+  const details = enricher && id && (!existing || enricher.needsDetails(current))
+    ? await quietly(() => enricher.prepare(toTitleType(current[TYPE_PROPERTY]), id, current))
+    : undefined;
+
+  if (existing) {
     await app.fileManager.processFrontMatter(existing, (frontmatter: Record<string, unknown>) => {
+      const currentId = numericId(frontmatter[TMDB_ID_PROPERTY]);
+
+      if (frontmatter[TYPE_PROPERTY] === "series" || (currentId && id && currentId !== id))
+        throw new Error("The title ID or type changed during import.");
       applyFilm(frontmatter, film, false, context.ratingScale, options.replaceRatings);
       details?.write(frontmatter);
     });
+    if (id) context.byTmdb.set(id, existing);
     await addReviews(app, existing, film);
 
     return false;
   }
 
-  const details = enricher ? await prepareDetails(context, enricher, film, undefined) : undefined;
   const file = await createTitleNote(app, options.settings, {
     title: film.name,
+    kind: "letterboxd",
     type: "movie",
     year: film.year,
     folder: normalizePath(options.folder),
@@ -202,27 +228,6 @@ async function importFilm(context: ImportContext, item: ImportPlanItem): Promise
   await addReviews(app, file, film);
 
   return true;
-}
-
-async function prepareDetails(context: ImportContext, enricher: ImportEnricher, film: LetterboxdFilm, file: TFile | undefined): Promise<PreparedDetails | undefined> {
-  const current = file ? getFrontmatter(context.app, file) : {};
-  const type = toTitleType(current[TYPE_PROPERTY]);
-  const stored = current[TMDB_ID_PROPERTY];
-
-  let tmdbId = typeof stored === "number" ? stored : film.tmdbId;
-
-  if (tmdbId === undefined && type === "movie") {
-    tmdbId = film.tmdbId = await quietly(() => enricher.findMovieId(film.name, film.year));
-  }
-
-  if (tmdbId === undefined) return undefined;
-
-  if (file && type === "movie") context.byTmdb.set(tmdbId, file);
-  if (file && !enricher.needsDetails(current)) return undefined;
-
-  const id = tmdbId;
-
-  return quietly(() => enricher.prepare(type, id, current));
 }
 
 async function quietly<T>(lookup: () => Promise<T | undefined>): Promise<T | undefined> {

@@ -2,11 +2,12 @@ import { App, TFile, normalizePath, requestUrl } from "obsidian";
 import { TMDB_ID_PROPERTY, TYPE_PROPERTY } from "./properties";
 import { WhoIsStreamingSettings } from "./settings";
 import { getFrontmatter } from "./vaultTitles";
-import { TitleId } from "./titleId";
+import { hasCurrentImage } from "./posterUtils";
+import { numericId, TitleId } from "./titleId";
 
 export function readTitleId(app: App, file: TFile): TitleId | undefined {
   const frontmatter = getFrontmatter(app, file);
-  const tmdbId = frontmatter[TMDB_ID_PROPERTY];
+  const tmdbId = numericId(frontmatter[TMDB_ID_PROPERTY]);
   const type = frontmatter[TYPE_PROPERTY];
 
   if (typeof tmdbId !== "number" || (type !== "movie" && type !== "series")) return undefined;
@@ -46,12 +47,48 @@ export function findFreePath(app: App, folder: string, baseName: string): string
 
 export async function ensureFolder(app: App, folder: string): Promise<void> {
   if (folder && folder !== "/" && !app.vault.getAbstractFileByPath(folder)) {
-    await app.vault.createFolder(folder);
+    try {
+      await app.vault.createFolder(folder);
+    } catch (error) {
+      if (!app.vault.getFolderByPath(folder)) throw error;
+    }
   }
 }
 
 export function localPosterLink(settings: WhoIsStreamingSettings, tmdbId: string | number): string {
   return `![[${settings.posterFolder}/${tmdbId}.jpg]]`;
+}
+
+export async function fetchImage(url: string) {
+  const response = await requestUrl({ url, method: "GET" });
+
+  if (!response.headers["content-type"]?.startsWith("image/")) throw new Error("Expected an image.");
+
+  return response.arrayBuffer;
+}
+
+export async function downloadPluginImage(app: App, folder: string, path: string, url: string, checkActive?: () => void) {
+  const adapter = app.vault.adapter;
+
+  if (await hasCurrentImage(app, path, url)) return false;
+
+  checkActive?.();
+
+  if (!(await adapter.exists(folder))) {
+    try {
+      await adapter.mkdir(folder);
+    } catch (error) {
+      if (!(await adapter.exists(folder))) throw error;
+    }
+  }
+
+  checkActive?.();
+  const image = await fetchImage(url);
+
+  checkActive?.();
+  await adapter.writeBinary(path, image);
+
+  return true;
 }
 
 export async function downloadPoster(app: App, settings: WhoIsStreamingSettings, tmdbId: string | number, url: string): Promise<void> {
@@ -64,10 +101,10 @@ export async function downloadPoster(app: App, settings: WhoIsStreamingSettings,
 
     if (app.vault.getAbstractFileByPath(posterPath) !== null) return;
 
-    const response = await requestUrl({ url, method: "GET" });
-
-    await app.vault.createBinary(posterPath, response.arrayBuffer);
+    await app.vault.createBinary(posterPath, await fetchImage(url));
   } catch (error: unknown) {
     console.debug("Poster download failed:", error);
+
+    throw new Error("Could not download the poster.");
   }
 }

@@ -52,10 +52,6 @@ export const DEFAULT_FIELD_SOURCES: FieldSources = {
   [JELLYFIN_LINKS_FIELD]: "jellyfin",
 };
 
-export function sourcesFor(field: SharedField): FieldSource[] {
-  return field === "Runtime" ? ["streaming", "tmdb", "jellyfin", "off"] : ["streaming", "tmdb", "off"];
-}
-
 export function onlySourceOf(field: FieldId): FieldSource | undefined {
   if ((STREAMING_ONLY_FIELDS as readonly string[]).includes(field)) return "streaming";
   if ((TMDB_ONLY_FIELDS as readonly string[]).includes(field)) return "tmdb";
@@ -74,8 +70,4 @@ export function isFieldId(field: string): field is FieldId {
 
 export function getFieldSource(settings: HasFieldSources, field: string): FieldSource {
   return isFieldId(field) ? settings.fieldSources[field] : "off";
-}
-
-export function getFieldsFrom(settings: HasFieldSources, source: FieldSource): FieldId[] {
-  return (Object.keys(settings.fieldSources) as FieldId[]).filter((field) => settings.fieldSources[field] === source);
 }

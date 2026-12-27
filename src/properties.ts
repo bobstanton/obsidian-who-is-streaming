@@ -16,6 +16,7 @@ export const MY_RATING_PROPERTY = "Rating";
 export const SERVICE_RATING_PROPERTY = "Streaming Availability rating";
 export const TMDB_RATING_PROPERTY = "TMDB rating";
 
+export const SEASON_AVAILABILITY_PROPERTY = "Season availability";
 export const LEAVING_PROPERTY = "Leaving";
 export const LEAVING_FROM_PROPERTY = "Leaving from";
 

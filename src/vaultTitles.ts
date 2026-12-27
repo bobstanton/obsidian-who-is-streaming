@@ -1,3 +1,4 @@
+import { conflictingIds, titleIdentity, titleKey, toTitleType, type Identity } from "./titleId";
 import { App, TFile } from "obsidian";
 import { getFrontmatterNumber, isTitleNote } from "./frontmatterUtils";
 import { MY_RATING_PROPERTY, TITLE_PROPERTY, YEAR_PROPERTY } from "./properties";
@@ -38,6 +39,43 @@ export function getVaultTitles(app: App): VaultTitle[] {
 
     return [{ file, frontmatter, title: getNoteTitle(file, frontmatter), year: getNoteYear(file, frontmatter) }];
   });
+}
+
+export function vaultTitleLookup(app: App) {
+  const byId = new Map<string, VaultTitle>();
+  const unlinked = new Map<string, VaultTitle>();
+  const label = (type: string, name: string, year: number) => type + "|" + name.trim().normalize().toLowerCase() + "|" + year;
+
+  for (const entry of getVaultTitles(app)) {
+    const id = titleIdentity(entry.frontmatter);
+    const type = toTitleType(entry.frontmatter.Type);
+
+    if (id?.tmdbId) byId.set(titleKey({ type, tmdbId: id.tmdbId }), entry);
+    else if (entry.year) unlinked.set(label(type, entry.title, entry.year), entry);
+    if (id?.mazeId) byId.set("maze:" + id.mazeId, entry);
+    if (id?.tvdbId) byId.set("tvdb:" + id.tvdbId, entry);
+    if (id?.imdbId) byId.set(type + ":" + id.imdbId, entry);
+    if (id?.wikiId) byId.set(type + ":" + id.wikiId, entry);
+  }
+
+  return (title: Identity & { title: string; year?: number }) => {
+    const { type, tmdbId, mazeId, tvdbId, imdbId, wikiId } = title;
+    const exact = tmdbId && byId.get(titleKey({ type, tmdbId }));
+
+    if (exact) return exact;
+    const candidate = (mazeId && byId.get("maze:" + mazeId))
+      || (tvdbId && byId.get("tvdb:" + tvdbId))
+      || (wikiId && byId.get(type + ":" + wikiId))
+      || (imdbId && byId.get(type + ":" + imdbId))
+      || (title.year && unlinked.get(label(type, title.title, title.year)));
+
+    if (!candidate) return;
+    const stored = titleIdentity(candidate.frontmatter);
+
+    if (stored && conflictingIds(stored, title)) return;
+
+    return candidate;
+  };
 }
 
 export function guessImportFolder(app: App): string {

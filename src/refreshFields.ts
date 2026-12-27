@@ -1,11 +1,7 @@
 import { Show } from "streaming-availability";
-import { decode } from "he";
 import { WhoIsStreamingSettings } from "./settings";
 import { JellyfinAvailability } from "./JellyfinApiService";
-import { formatLastSynced } from "./lastSynced";
-import { JELLYFIN_AVAILABILITY_FIELD, JELLYFIN_LINKS_FIELD, STREAMING_AVAILABILITY_FIELD, STREAMING_LINKS_FIELD, getFieldSource, getFieldsFrom } from "./fields";
-import { LAST_SYNCED_PROPERTY, POSTER_PROPERTY, SERVICE_RATING_PROPERTY, TMDB_ID_PROPERTY, TYPE_PROPERTY, YEAR_PROPERTY } from "./properties";
-
+import { JELLYFIN_AVAILABILITY_FIELD, JELLYFIN_LINKS_FIELD, STREAMING_LINKS_FIELD, getFieldSource } from "./fields";
 interface StreamingService {
   service: { id: string };
   type: string;
@@ -14,19 +10,9 @@ interface StreamingService {
   link?: string;
 }
 
-interface Genre {
-  name: string;
-}
-
 export interface RefreshField {
   name: string;
   value: unknown;
-  always?: boolean;
-  enabledBy?: string;
-}
-
-export function getTmdbId(show: Show): string {
-  return show.tmdbId.split('/').pop() || show.tmdbId;
 }
 
 function formatTemplateValue(value: unknown): string {
@@ -37,107 +23,49 @@ function formatTemplateValue(value: unknown): string {
   return "";
 }
 
-export function getEnabledFields(settings: WhoIsStreamingSettings): string[] {
-  const enabledFields = new Set<string>([
-    ...getFieldsFrom(settings, "streaming"),
-    "Type",
-    "tmdb_id",
-  ]);
-
-  for (const service of Object.values(settings.streamingServicesToSync)) {
-    enabledFields.add(service.name);
-  }
-
-  for (const instance of settings.jellyfinInstances) {
-    enabledFields.add(instance.name);
-  }
-
-  return Array.from(enabledFields);
-}
-
-export function isRefreshFieldEnabled(settings: WhoIsStreamingSettings, fieldName: string, enabledFields?: string[]): boolean {
-  if (enabledFields) {
-    return enabledFields.includes(fieldName);
-  }
-
-  return getEnabledFields(settings).includes(fieldName);
-}
-
-export function buildRefreshFields(settings: WhoIsStreamingSettings, show: Show, jellyfinAvailability: JellyfinAvailability[] = []): RefreshField[] {
-  const tmdbId = getTmdbId(show);
-  const fields: RefreshField[] = [
-    { name: TMDB_ID_PROPERTY, value: parseInt(tmdbId), always: true },
-    { name: TYPE_PROPERTY, value: show.showType, always: true },
-    { name: YEAR_PROPERTY, value: show.releaseYear || show.firstAirYear },
-    { name: "Directors", value: show.directors },
-    { name: "Cast", value: show.cast },
-    { name: "Overview", value: typeof show.overview === "string" ? decode(show.overview) : undefined },
-    { name: "Genres", value: show.genres?.map((genre: Genre) => genre.name) },
+export function offerOrder(settings: WhoIsStreamingSettings) {
+  return [
+    "subscription",
+    ...(settings.includeFree ? ["free", "ads"] : []),
+    "addon",
+    ...(settings.includeRentals ? ["rent"] : []),
+    ...(settings.includePurchases ? ["buy"] : []),
   ];
-
-  if (show.runtime) {
-    fields.push({ name: "Runtime", value: `${show.runtime} min` });
-  }
-
-  if (show.rating) {
-    fields.push({ name: SERVICE_RATING_PROPERTY, value: show.rating });
-  }
-
-  if (show.seasonCount) {
-    fields.push({ name: "Seasons", value: show.seasonCount });
-  }
-
-  if (show.episodeCount) {
-    fields.push({ name: "Episodes", value: show.episodeCount });
-  }
-
-  if (show.imageSet?.verticalPoster?.w480 && settings.posterMode !== "none") {
-    const posterValue = settings.posterMode === "local"
-      ? `![[${settings.posterFolder}/${tmdbId}.jpg]]`
-      : show.imageSet.verticalPoster.w480;
-
-    fields.push({
-      name: POSTER_PROPERTY,
-      value: posterValue,
-    });
-  }
-
-  fields.push(...buildStreamingServiceFields(settings, show), ...buildJellyfinFields(settings, jellyfinAvailability));
-
-  fields.push({ name: LAST_SYNCED_PROPERTY, value: formatLastSynced(new Date()), always: true });
-
-  return fields.filter((field) => field.value !== null && field.value !== undefined && field.value !== "");
 }
 
-function buildStreamingServiceFields(settings: WhoIsStreamingSettings, show: Show): RefreshField[] {
-  const showsStreamingServices = (show.streamingOptions[settings.country] || []).filter((service: StreamingService) => {
-    return !service.addon?.id?.startsWith("tvs.sbd")
-      && (service.type === "subscription" || service.type === "addon");
-  });
+export function eligibleOffers(settings: WhoIsStreamingSettings, show: Pick<Show, "streamingOptions">) {
+  const order = offerOrder(settings);
 
-  if (getFieldSource(settings, STREAMING_AVAILABILITY_FIELD) !== "streaming") return [];
+  return (show.streamingOptions?.[settings.country] ?? [])
+    .filter(service => !service.addon?.id?.startsWith("tvs.sbd") && order.includes(service.type))
+    .sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
+}
+
+export function buildStreamingServiceFields(settings: WhoIsStreamingSettings, show: Show): RefreshField[] {
+  const showsStreamingServices = eligibleOffers(settings, show);
   const withLinks = getFieldSource(settings, STREAMING_LINKS_FIELD) === "streaming";
 
   return Object.values(settings.streamingServicesToSync).flatMap((streamingServiceToSync) => {
     const streamingServiceName = formatTemplateValue(streamingServiceToSync.name);
+
     if (streamingServiceName.length === 0) {
       return [];
     }
 
-    const matchedService = showsStreamingServices.find(
-      (showsService) => showsService.service.id === streamingServiceToSync.id
-    );
-    const fields: RefreshField[] = [{
-      name: streamingServiceName,
-      value: describeStreamingService(matchedService),
-    }];
+    const matchedService = showsStreamingServices.find((showsService) => showsService.service.id === streamingServiceToSync.id);
+    const fields: RefreshField[] = [
+      {
+        name: streamingServiceName,
+        value: describeStreamingService(matchedService),
+      },
+    ];
 
     const streamingLink = formatTemplateValue(matchedService?.link);
+
     if (withLinks && streamingLink.length > 0) {
       fields.push({
         name: `${streamingServiceName} link`,
         value: streamingLink,
-        enabledBy: streamingServiceName,
       });
     }
 
@@ -150,10 +78,13 @@ function describeStreamingService(service: StreamingService | undefined): string
     return "Not available";
   }
 
+  if (service.type === "ads") return "Free with ads";
+  if (service.type === "free") return "Free";
+  if (service.type === "rent") return "Rent";
+  if (service.type === "buy") return "Buy";
+
   if (service.type === "subscription") {
-    return service.expiresOn
-      ? `Available until ${new Date(service.expiresOn * 1000).toLocaleDateString()}`
-      : "Available";
+    return service.expiresOn ? `Available until ${new Date(service.expiresOn * 1000).toLocaleDateString()}` : "Available";
   }
 
   if (service.type === "addon") {
@@ -169,24 +100,28 @@ export function buildJellyfinFields(settings: WhoIsStreamingSettings, jellyfinAv
 
   return jellyfinAvailability.flatMap((availability) => {
     const instanceName = formatTemplateValue(availability.instanceName);
+
     if (instanceName.length === 0) {
       return [];
     }
 
-    const fields: RefreshField[] = [{
-      name: instanceName,
-      value: availability.available ? "Available" : "Not available",
-    }];
+    const fields: RefreshField[] = [
+      {
+        name: instanceName,
+        value: availability.available ? "Available" : "Not available",
+      },
+    ];
 
     if (withLinks && availability.available && availability.itemId) {
       const itemId = formatTemplateValue(availability.itemId);
       const instance = settings.jellyfinInstances.find((item) => item.name === instanceName);
+
       if (instance) {
-        const baseUrl = instance.url.replace(/\/+$/, '');
+        const baseUrl = instance.url.replace(/\/+$/, "");
+
         fields.push({
           name: `${instanceName} link`,
           value: `${baseUrl}/web/index.html#!/details?id=${itemId}`,
-          enabledBy: instanceName,
         });
       }
     }

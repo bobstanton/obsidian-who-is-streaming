@@ -1,7 +1,8 @@
+import { numericId } from "./titleId";
 import { App, Notice, Platform, TFile, normalizePath } from "obsidian";
 import type WhoIsStreamingPlugin from "./main";
 import { getFrontmatter, getNoteTitle, getNoteYear, usesTenPointRatings } from "./vaultTitles";
-import { isWatched, readWatchDates, toDayString } from "./watchHistory";
+import { isWatched, effectiveWatchDates, toDayString } from "./watchHistory";
 import { formatCsvRow } from "./csv";
 import { getFrontmatterNumber, getFrontmatterStringArray, isTitleNote } from "./frontmatterUtils";
 import { MY_RATING_PROPERTY, TMDB_ID_PROPERTY, TYPE_PROPERTY, WATCHLIST_PROPERTY } from "./properties";
@@ -13,6 +14,10 @@ type SaveFilePicker = (options: {
   suggestedName?: string;
   types?: { description: string; accept: Record<string, string[]> }[];
 }) => Promise<{ name: string; createWritable(): Promise<{ write(data: string): Promise<void>; close(): Promise<void> }> }>;
+
+function supportsSavePicker(win: Window): win is Window & { showSaveFilePicker: SaveFilePicker } {
+  return "showSaveFilePicker" in win && typeof win.showSaveFilePicker === "function";
+}
 
 export async function exportForLetterboxd(plugin: WhoIsStreamingPlugin, mode: "watched" | "watchlist"): Promise<void> {
   const { app } = plugin;
@@ -29,14 +34,12 @@ export async function exportForLetterboxd(plugin: WhoIsStreamingPlugin, mode: "w
   const baseName = `letterboxd-${mode}-${toDayString(new Date())}`;
   const summary = `${result.films.toLocaleString()} films from ${scope}`;
   const where = mode === "watchlist"
-    ? ` Upload it from your Letterboxd watchlist page; the general import page would mark these films as watched.${result.allUnwatched ? " No note has the Watchlist property, so every unwatched film was included." : ""}`
+    ? ` Upload from the Letterboxd watchlist page. The general import marks films as watched.${result.allUnwatched ? " The export includes all unwatched films because no note has the Watchlist property." : ""}`
     : "";
 
   try {
-    const picker = (window as { showSaveFilePicker?: SaveFilePicker }).showSaveFilePicker;
-
-    if (Platform.isDesktopApp && result.files.length === 1 && typeof picker === "function") {
-      const handle = await picker({
+    if (Platform.isDesktopApp && result.files.length === 1 && supportsSavePicker(window)) {
+      const handle = await window.showSaveFilePicker({
         suggestedName: `${baseName}.csv`,
         types: [{ description: "CSV", accept: { "text/csv": [".csv"] } }],
       });
@@ -67,9 +70,9 @@ export async function exportForLetterboxd(plugin: WhoIsStreamingPlugin, mode: "w
       paths.push(path);
     }
 
-    const split = paths.length > 1 ? " Letterboxd accepts 1 MB per file, so upload each one in turn." : "";
+    const split = paths.length > 1 ? " The export splits files at 1 MB. Upload each file separately." : "";
 
-    new Notice(`Exported ${summary} to ${paths.join(", ")} in your vault.${split}${where}`, where ? 20000 : 12000);
+    new Notice(`Exported ${summary} to ${paths.join(", ")} in the vault.${split}${where}`, where ? 20000 : 12000);
   } catch (error: unknown) {
     if (error instanceof DOMException && error.name === "AbortError") return;
     new Notice(`❌ Export failed: ${describeError(error)}`, 10000);
@@ -113,9 +116,9 @@ export function buildLetterboxdExport(app: App, notes: TFile[], mode: "watched" 
     if ((mode === "watched") !== watched) continue;
     if (usesWatchlistProperty && frontmatter[WATCHLIST_PROPERTY] !== true) continue;
 
-    const tmdbId = frontmatter[TMDB_ID_PROPERTY];
+    const tmdbId = numericId(frontmatter[TMDB_ID_PROPERTY]);
     const base = [
-      typeof tmdbId === "number" ? tmdbId : "",
+      tmdbId ?? "",
       getNoteTitle(file, frontmatter),
       getNoteYear(file, frontmatter) ?? "",
       (getFrontmatterStringArray(frontmatter, "Directors") ?? []).join(", "),
@@ -130,7 +133,7 @@ export function buildLetterboxdExport(app: App, notes: TFile[], mode: "watched" 
 
     const ratingValue = getFrontmatterNumber(frontmatter, MY_RATING_PROPERTY);
     const rating = ratingValue !== undefined ? (tenPoint ? Math.round(ratingValue) : ratingValue) : "";
-    const days = readWatchDates(frontmatter);
+    const days = effectiveWatchDates(frontmatter);
 
     if (days.length === 0) {
       rows.push(formatCsvRow([...base, "", rating, ""]));

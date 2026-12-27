@@ -1,6 +1,10 @@
 import { moment as obsidianMoment } from "obsidian";
 
-const moment = obsidianMoment as unknown as typeof import("moment");
+function isMomentFactory(value: unknown): value is typeof import("moment") {
+  return typeof value === "function";
+}
+
+const moment = isMomentFactory(obsidianMoment) ? obsidianMoment : obsidianMoment.default;
 
 const LAST_SYNCED_FORMAT = "YYYY-MM-DDTHH:mm:ss";
 
@@ -22,5 +26,6 @@ export function parseLastSynced(value: unknown): number | undefined {
   }
 
   const parsed = moment(value.trim(), moment.ISO_8601, true);
+
   return parsed.isValid() ? parsed.valueOf() : undefined;
 }

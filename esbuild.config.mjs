@@ -18,6 +18,7 @@ const context = await esbuild.context({
 	alias: {
 		"streaming-availability": "./node_modules/streaming-availability/src/index.ts",
 	},
+	loader: { ".svg": "dataurl" },
 	entryPoints: ["src/main.ts"],
 	bundle: true,
 	external: [

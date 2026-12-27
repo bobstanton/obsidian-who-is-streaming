@@ -2,7 +2,8 @@ import { App, TFile } from "obsidian";
 import { NOTE_NAME_FIELD } from "./fields";
 import { FrontmatterWriter, isRecord } from "./frontmatterUtils";
 import { renameNote } from "./notes";
-import { LAST_SYNCED_PROPERTY, POSTER_PROPERTY, TMDB_ID_PROPERTY, TYPE_PROPERTY } from "./properties";
+import { ID_PROPERTIES } from "./titleId";
+import { LAST_SYNCED_PROPERTY, POSTER_PROPERTY, TYPE_PROPERTY } from "./properties";
 
 export interface RefreshPlan {
   heading: string;
@@ -11,7 +12,7 @@ export interface RefreshPlan {
   newName?: string;
   writers: FrontmatterWriter[];
   posterDownload?: () => Promise<void>;
-  afterWrite?: () => Promise<void>;
+  afterWrite?: (firstSync: boolean, properties: Record<string, unknown>) => Promise<void>;
   warning?: string;
 }
 
@@ -21,7 +22,17 @@ export interface PlannedChange {
   after: unknown;
 }
 
-const ALWAYS_WRITTEN = new Set([TMDB_ID_PROPERTY, TYPE_PROPERTY, LAST_SYNCED_PROPERTY]);
+const ALWAYS_WRITTEN = new Set([...ID_PROPERTIES, TYPE_PROPERTY, LAST_SYNCED_PROPERTY]);
+
+export function writeFields(fm: Record<string, unknown>, fields: Record<string, unknown>, keys = Object.keys(fields), posterFailed = false) {
+  for (const key of keys) {
+    const value = fields[key];
+
+    if (key === POSTER_PROPERTY && (posterFailed || fm["Poster locked"])) continue;
+    if (value === undefined) delete fm[key];
+    else fm[key] = value;
+  }
+}
 
 function propose(current: Record<string, unknown>, writers: FrontmatterWriter[]): Record<string, unknown> {
   const next = structuredClone(current);
@@ -32,14 +43,16 @@ function propose(current: Record<string, unknown>, writers: FrontmatterWriter[])
 }
 
 function changedKeys(current: Record<string, unknown>, next: Record<string, unknown>): string[] {
-  return [...new Set([...Object.keys(current), ...Object.keys(next)])]
-    .filter((key) => JSON.stringify(current[key]) !== JSON.stringify(next[key]));
+  return [...new Set([...Object.keys(current), ...Object.keys(next)])].filter(
+    (key) => JSON.stringify(current[key]) !== JSON.stringify(next[key]),
+  );
 }
 
 export function plannedChanges(current: Record<string, unknown>, currentName: string, plan: RefreshPlan): PlannedChange[] {
   const changes: PlannedChange[] = [];
 
-  if (plan.newName && plan.newName !== currentName) changes.push({ property: NOTE_NAME_FIELD, before: currentName, after: plan.newName });
+  if (plan.newName && plan.newName !== currentName)
+    changes.push({ property: NOTE_NAME_FIELD, before: currentName, after: plan.newName });
   const next = propose(current, plan.writers);
 
   for (const key of changedKeys(current, next)) {
@@ -49,41 +62,37 @@ export function plannedChanges(current: Record<string, unknown>, currentName: st
   return changes;
 }
 
-export function combinePlans(primary: RefreshPlan, extra: RefreshPlan): RefreshPlan {
-  return {
-    ...primary,
-    posterUrl: primary.posterUrl ?? extra.posterUrl,
-    newName: extra.newName ?? primary.newName,
-    writers: [...primary.writers, ...extra.writers],
-    posterDownload: primary.posterDownload && extra.posterDownload
-      ? async () => {
-        await primary.posterDownload?.();
-
-        await extra.posterDownload?.();
-      }
-      : primary.posterDownload ?? extra.posterDownload,
-    warning: primary.warning ?? extra.warning,
-  };
-}
-
 export async function applyPlan(app: App, file: TFile, plan: RefreshPlan, accepted?: Set<string>): Promise<string | undefined> {
   const accepts = (property: string) => !accepted || accepted.has(property);
 
-  if (plan.posterDownload && accepts(POSTER_PROPERTY)) await plan.posterDownload();
+  let posterFailed = false;
+
+  if (plan.posterDownload && accepts(POSTER_PROPERTY)) {
+    try {
+      await plan.posterDownload();
+    } catch {
+      posterFailed = true;
+    }
+  }
+
   const renameWarning = plan.newName && accepts(NOTE_NAME_FIELD) ? await renameNote(app, file, plan.newName) : undefined;
+
+  let firstSync = false;
+  let properties: Record<string, unknown> | undefined;
 
   await app.fileManager.processFrontMatter(file, (frontmatter: unknown) => {
     if (!isRecord(frontmatter)) return;
     const next = propose(frontmatter, plan.writers);
 
-    for (const key of changedKeys(frontmatter, next)) {
-      if (!ALWAYS_WRITTEN.has(key) && !accepts(key)) continue;
-      if (key in next && next[key] !== undefined) frontmatter[key] = next[key];
-      else delete frontmatter[key];
-    }
+    firstSync = frontmatter[LAST_SYNCED_PROPERTY] == null && next[LAST_SYNCED_PROPERTY] != null;
+    properties = frontmatter;
+
+    const keys = changedKeys(frontmatter, next).filter(key => ALWAYS_WRITTEN.has(key) || accepts(key));
+
+    writeFields(frontmatter, next, keys, posterFailed);
   });
 
-  await plan.afterWrite?.();
+  if (properties) await plan.afterWrite?.(firstSync, properties);
 
-  return plan.warning ?? renameWarning;
+  return [plan.warning, renameWarning, posterFailed && "Could not download the poster."].filter(Boolean).join(" ") || undefined;
 }

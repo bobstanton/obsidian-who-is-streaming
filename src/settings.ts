@@ -1,6 +1,7 @@
+import { providerDefaults } from "./providerSettings";
 import { DEFAULT_FIELD_SOURCES, FieldSources } from "./fields";
 
-export type PosterMode = "none" | "local" | "remote";
+export type PosterMode = "none" | "local" | "plugin" | "remote";
 
 export interface StreamingServiceSetting {
   id: string;
@@ -41,7 +42,8 @@ export function isJellyfinInstanceComplete(instance: JellyfinInstance): boolean 
     && instance.apiKey.trim().length > 0;
 }
 
-export interface WhoIsStreamingSettings {
+type ProviderSettings = typeof providerDefaults;
+export interface WhoIsStreamingSettings extends ProviderSettings {
   /**
    * API key used for accessing streaming service data.
    */
@@ -82,15 +84,12 @@ export interface WhoIsStreamingSettings {
 
   streamingServicesToSync: { [key: string]: StreamingServiceSetting };
 
-  /**
-   * How to handle poster images: "none", "local", or "remote"
-   */
   posterMode: PosterMode;
-
-  /**
-   * Folder path for storing poster images
-   */
   posterFolder: string;
+  portraitMode: Exclude<PosterMode, "none">;
+  portraitFolder: string;
+  showCollection: boolean;
+  otherTitles: "auto" | "manual" | "off";
 
   showPreviewDialog: boolean;
 
@@ -118,6 +117,7 @@ export interface WhoIsStreamingSettings {
 }
 
 export const DEFAULT_SETTINGS: WhoIsStreamingSettings = {
+  ...providerDefaults,
   apiKey: "",
   country: "us",
   countriesCache: {},
@@ -131,6 +131,10 @@ export const DEFAULT_SETTINGS: WhoIsStreamingSettings = {
   streamingServicesToSync: {},
   posterMode: "remote",
   posterFolder: "posters",
+  portraitMode: "plugin",
+  portraitFolder: "portraits",
+  showCollection: true,
+  otherTitles: "auto",
   showPreviewDialog: true,
   gridPosterSize: 200,
   jellyfinInstances: [],

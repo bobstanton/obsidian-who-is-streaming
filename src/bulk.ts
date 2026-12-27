@@ -7,7 +7,7 @@ export async function runBulkOperation(
   app: App,
   files: TFile[],
   title: string,
-  processFile: (file: TFile) => Promise<Outcome>,
+  processFile: (file: TFile) => Promise<Outcome | "skipped">,
   describeError: (error: unknown) => Promise<string> | string = defaultErrorMessage
 ): Promise<void> {
   const progress = new BulkProgressModal(app, files.length, title);
@@ -16,7 +16,7 @@ export async function runBulkOperation(
 
   for (const file of files) {
     if (progress.isCancelled()) {
-      new Notice(`⚠️ ${title} cancelled`);
+      new Notice(`⚠️ ${title} canceled`);
       break;
     }
 

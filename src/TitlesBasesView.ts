@@ -1,8 +1,9 @@
+import { PosterImages } from "./posterCache";
 import { BasesAllOptions, BasesEntry, BasesView, BasesViewConfig, QueryController, TFile } from "obsidian";
 import WhoIsStreamingPlugin from "./main";
 import { getTileViewOptions, renderNoteTiles } from "./titleTiles";
 import { isTitleNote } from "./frontmatterUtils";
-import { TMDB_ID_PROPERTY } from "./properties";
+import { titleIdentity } from "./titleId";
 
 export const TitlesViewType = "movies";
 
@@ -11,6 +12,7 @@ export class TitlesBasesView extends BasesView {
   scrollEl: HTMLElement;
   containerEl: HTMLElement;
   plugin: WhoIsStreamingPlugin;
+  private posters = new PosterImages();
 
   constructor(controller: QueryController, scrollEl: HTMLElement, plugin: WhoIsStreamingPlugin) {
     super(controller);
@@ -24,6 +26,7 @@ export class TitlesBasesView extends BasesView {
   }
 
   onunload(): void {
+    this.posters.clear();
     this.plugin.unregisterTitlesView(this);
   }
 
@@ -31,7 +34,7 @@ export class TitlesBasesView extends BasesView {
     if (!this.data) return [];
 
     return this.data.data
-      .filter(entry => this.hasTmdbId(entry))
+      .filter(entry => this.hasTitleId(entry))
       .map(entry => entry.file)
       .filter(file => file.extension === "md");
   }
@@ -50,11 +53,12 @@ export class TitlesBasesView extends BasesView {
     return cache?.frontmatter || {};
   }
 
-  private hasTmdbId(entry: BasesEntry): boolean {
-    return this.getFrontmatter(entry)[TMDB_ID_PROPERTY] != null;
+  private hasTitleId(entry: BasesEntry): boolean {
+    return !!titleIdentity(this.getFrontmatter(entry));
   }
 
   private render(): void {
+    this.posters.clear();
     this.containerEl.empty();
 
     if (!this.data || this.data.data.length === 0) {
@@ -70,7 +74,7 @@ export class TitlesBasesView extends BasesView {
 
     if (filteredEntries.length === 0) {
       this.containerEl.createDiv({
-        text: "No titles with a TMDB ID found.",
+        text: "No identified titles found.",
         cls: "who-is-streaming-empty",
       });
 
@@ -79,7 +83,7 @@ export class TitlesBasesView extends BasesView {
 
     const notes = filteredEntries.map((entry) => ({ file: entry.file, frontmatter: this.getFrontmatter(entry) }));
 
-    renderNoteTiles(this.containerEl, this.app, this.config, this.plugin.settings, notes, "cards");
+    renderNoteTiles(this.containerEl, this.app, this.config, this.plugin.settings, notes, "cards", this.plugin.people, this.posters);
   }
 
   static getViewOptions(this: void, config: BasesViewConfig): BasesAllOptions[] {

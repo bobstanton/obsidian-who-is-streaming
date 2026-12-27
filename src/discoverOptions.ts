@@ -1,3 +1,5 @@
+import { hasOwnKey } from "./frontmatterUtils";
+import { preferred } from "./providerSettings";
 import { BasesAllOptions, BasesViewConfig, getLanguage } from "obsidian";
 import { ShowType } from "streaming-availability";
 import { BrowseFilters } from "./StreamingAvailabilityApiService";
@@ -54,7 +56,7 @@ function getTopListServices(settings: WhoIsStreamingSettings): Record<string, st
 }
 
 function getKnownGenres(settings: WhoIsStreamingSettings): { id: string; name: string }[] {
-  return settings.genresCache ?? [];
+  return settings.genreSource === preferred(settings, "discoverSource") ? settings.genresCache ?? [] : [];
 }
 
 function serviceOptionKey(id: string): string {
@@ -66,6 +68,8 @@ function genreOptionKey(id: string): string {
 }
 
 export interface DiscoverParams {
+  availability: ReturnType<typeof preferred>;
+  monetization?: string;
   list: ListKind;
   service: string;
   services: string[];
@@ -81,7 +85,8 @@ export interface DiscoverParams {
 }
 
 export function getDiscoverViewOptions(config: BasesViewConfig, settings: WhoIsStreamingSettings): BasesAllOptions[] {
-  const list = () => readList(config.get("list"));
+  const tmdb=preferred(settings,"discoverSource")==="tmdb";
+  const list = () => tmdb?"browse":readList(config.get("list"));
   const notBrowse = () => list() !== "browse";
 
   const topServices = getTopListServices(settings);
@@ -93,7 +98,7 @@ export function getDiscoverViewOptions(config: BasesViewConfig, settings: WhoIsS
       displayName: "List",
       type: "dropdown",
       key: "list",
-      options: LISTS,
+      options: LISTS,shouldHide:()=>tmdb,
       default: "top",
     },
     {
@@ -113,7 +118,7 @@ export function getDiscoverViewOptions(config: BasesViewConfig, settings: WhoIsS
         key: serviceOptionKey(service.id),
         default: true,
       })),
-      shouldHide: () => list() === "top",
+      shouldHide: () => list() === "top" || preferred(settings,"availability")!==preferred(settings,"discoverSource"),
     },
     {
       displayName: "Type",
@@ -128,7 +133,7 @@ export function getDiscoverViewOptions(config: BasesViewConfig, settings: WhoIsS
       key: "keyword",
       default: "",
       placeholder: "Any",
-      shouldHide: notBrowse,
+      shouldHide: ()=>tmdb || notBrowse(),
     },
     {
       displayName: "Genres",
@@ -158,7 +163,7 @@ export function getDiscoverViewOptions(config: BasesViewConfig, settings: WhoIsS
       shouldHide: notBrowse,
     },
     {
-      displayName: "Minimum Streaming Availability rating",
+      displayName: tmdb?"Minimum TMDB rating (%)":"Minimum Streaming Availability rating",
       type: "slider",
       key: "ratingMin",
       min: 0,
@@ -173,7 +178,7 @@ export function getDiscoverViewOptions(config: BasesViewConfig, settings: WhoIsS
       key: "yearMin",
       default: "",
       placeholder: "Any",
-      shouldHide: notBrowse,
+      shouldHide: ()=>tmdb || notBrowse(),
     },
     {
       displayName: "To year",
@@ -181,13 +186,13 @@ export function getDiscoverViewOptions(config: BasesViewConfig, settings: WhoIsS
       key: "yearMax",
       default: "",
       placeholder: "Any",
-      shouldHide: notBrowse,
+      shouldHide: ()=>tmdb || notBrowse(),
     },
     {
       displayName: "Sort by",
       type: "dropdown",
       key: "orderBy",
-      options: ORDER_OPTIONS,
+      options: tmdb?{popularity_1year:"Popularity",rating:"Highest TMDB rating",release_date:"Newest releases",original_title:"Title"}:ORDER_OPTIONS,
       default: "popularity_1year",
       shouldHide: notBrowse,
     },
@@ -218,7 +223,17 @@ export function readDiscoverParams(config: BasesViewConfig, settings: WhoIsStrea
   const rating = config.get("ratingMin");
   const language = text("language");
 
+  const availability = preferred(settings, "availability");
+  const filterOffers = availability === "tmdb" && preferred(settings, "discoverSource") === "tmdb";
+
   return {
+    availability,
+    monetization: filterOffers ? [
+      "flatrate",
+      settings.includeFree && "free|ads",
+      settings.includeRentals && "rent",
+      settings.includePurchases && "buy",
+    ].filter(Boolean).join("|") : undefined,
     list: readList(config.get("list")),
     service: text("service"),
     services: Object.values(settings.streamingServicesToSync)
@@ -234,10 +249,10 @@ export function readDiscoverParams(config: BasesViewConfig, settings: WhoIsStrea
     ratingMin: typeof rating === "number" ? rating : 0,
     yearMin: year("yearMin"),
     yearMax: year("yearMax"),
-    orderBy: orderBy in ORDER_OPTIONS ? orderBy as BrowseFilters["orderBy"] : "popularity_1year",
+    orderBy: hasOwnKey(ORDER_OPTIONS, orderBy) ? orderBy : "popularity_1year",
   };
 }
 
 function readList(value: unknown): ListKind {
-  return typeof value === "string" && value in LISTS ? value as ListKind : "top";
+  return hasOwnKey(LISTS, value) ? value : "top";
 }

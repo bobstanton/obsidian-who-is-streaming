@@ -1,8 +1,12 @@
-import { BasesAllOptions, BasesView, Keymap, QueryController } from "obsidian";
+import type { PeopleOptions } from "./peopleOptions";
+import type { OpenPerson, People } from "./People";
+import { creditNames } from "./credits";
+import { titleIdentity } from "./titleId";
+import { Component, BasesAllOptions, BasesView, Keymap, QueryController } from "obsidian";
 import { Simulation, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from "d3-force";
-import { getFrontmatterString, getFrontmatterStringArray } from "./frontmatterUtils";
+import { getFrontmatterString } from "./frontmatterUtils";
 import { resolvePosterUrl } from "./posterUtils";
-import { POSTER_PROPERTY, TMDB_ID_PROPERTY } from "./properties";
+import { POSTER_PROPERTY } from "./properties";
 import { getFrontmatter } from "./vaultTitles";
 import { GraphLink, GraphNode, GraphTitle, POSTER_HEIGHT, POSTER_WIDTH, buildCastGraph, focusOpacity, graphDistances } from "./castGraphModel";
 
@@ -38,88 +42,15 @@ export class CastGraphBasesView extends BasesView {
   type = CastGraphViewType;
   containerEl: HTMLElement;
 
-  private canvas: HTMLCanvasElement;
-  private messageEl: HTMLElement;
-  private probes: Record<keyof Palette, HTMLElement>;
-  private palette: Palette;
+  private graph: CastGraphCanvas;
 
-  private nodes: GraphNode[] = [];
-  private links: GraphLink[] = [];
-  private neighbors = new Map<GraphNode, Set<GraphNode>>();
-  private graphSignature = "";
-  private simulation: Simulation<GraphNode, GraphLink> | null = null;
-
-  private images = new Map<string, HTMLImageElement>();
-  private transform = { x: 0, y: 0, k: 1 };
-  private autoFit = true;
-  private width = 0;
-  private height = 0;
-
-  private hovered: GraphNode | null = null;
-  private selected: GraphNode | null = null;
-  private focusDistances: { from: GraphNode; distances: Map<GraphNode, number> } | null = null;
-  private drag: DragState | null = null;
-  private pointers = new Map<number, { x: number; y: number }>();
-  private pinch: { startDistance: number; startK: number; anchorX: number; anchorY: number } | null = null;
-  private lastClick: { time: number; x: number; y: number; node: GraphNode | null } | null = null;
-  private frameRequest: number | null = null;
-  private resizeObserver: ResizeObserver | null = null;
-
-  constructor(controller: QueryController, scrollEl: HTMLElement) {
+  constructor(controller: QueryController, scrollEl: HTMLElement, people: People) {
     super(controller);
-    this.containerEl = scrollEl.createDiv({ cls: "who-is-streaming-cast-graph" });
-    this.canvas = this.containerEl.createEl("canvas");
-    this.messageEl = this.containerEl.createDiv({ cls: "who-is-streaming-empty" });
-    this.messageEl.hide();
-
-    const probe = (name: string) =>
-      this.containerEl.createSpan({ cls: `cast-graph-probe probe-${name}` });
-
-    this.probes = {
-      text: probe("text"),
-      muted: probe("muted"),
-      link: probe("link"),
-      background: probe("background"),
-      surface: probe("surface"),
-      cast: probe("cast"),
-      director: probe("director"),
-    };
-    this.palette = this.readPalette();
-  }
-
-  onload(): void {
-    this.registerDomEvent(this.canvas, "pointerdown", (evt) => this.onPointerDown(evt));
-    this.registerDomEvent(this.canvas, "pointermove", (evt) => this.onPointerMove(evt));
-    this.registerDomEvent(this.canvas, "pointerup", (evt) => this.onPointerUp(evt));
-    this.registerDomEvent(this.canvas, "pointercancel", (evt) => this.onPointerCancel(evt));
-    this.registerDomEvent(this.canvas, "pointerleave", () => this.setHovered(null));
-    this.registerDomEvent(this.canvas, "wheel", (evt) => this.onWheel(evt), { passive: false });
-
-    this.registerEvent(this.app.workspace.on("css-change", () => {
-      this.palette = this.readPalette();
-      this.requestDraw();
-    }));
-
-    this.resizeObserver = new ResizeObserver(() => this.onResize());
-    this.resizeObserver.observe(this.containerEl);
-  }
-
-  onunload(): void {
-    this.simulation?.stop();
-    this.simulation = null;
-    this.resizeObserver?.disconnect();
-    this.resizeObserver = null;
-
-    if (this.frameRequest !== null) {
-      this.containerEl.win.cancelAnimationFrame(this.frameRequest);
-      this.frameRequest = null;
-    }
-
-    this.images.clear();
+    this.graph = this.addChild(new CastGraphCanvas(scrollEl, people));
+    this.containerEl = this.graph.containerEl;
   }
 
   public onDataUpdated(): void {
-    this.palette = this.readPalette();
     this.rebuildGraph();
   }
 
@@ -158,7 +89,7 @@ export class CastGraphBasesView extends BasesView {
     const titles: GraphTitle[] = (this.data?.data ?? []).flatMap((entry) => {
       const fm = getFrontmatter(this.app, entry.file);
 
-      if (fm[TMDB_ID_PROPERTY] == null) return [];
+      if (!titleIdentity(fm)) return [];
       const posterValue = getFrontmatterString(fm, POSTER_PROPERTY);
 
       return [{
@@ -166,14 +97,14 @@ export class CastGraphBasesView extends BasesView {
         label: entry.file.basename,
         file: entry.file,
         posterUrl: posterValue ? resolvePosterUrl(this.app, posterValue) : null,
-        cast: getFrontmatterStringArray(fm, "Cast") ?? [],
-        directors: getFrontmatterStringArray(fm, "Directors") ?? [],
+        cast: creditNames(fm, false),
+        directors: creditNames(fm, true),
       }];
     });
 
     if (titles.length === 0) {
-      this.setGraph([], [], "empty");
-      this.showMessage("No titles with a TMDB ID found.");
+      this.graph.setGraph([], [], "empty");
+      this.graph.showMessage("No identified titles found.");
 
       return;
     }
@@ -181,20 +112,115 @@ export class CastGraphBasesView extends BasesView {
     const graph = buildCastGraph(titles, { minTitles, includeDirectors, showUnconnected });
 
     if (graph.nodes.length === 0) {
-      this.setGraph([], [], "none");
-      this.showMessage(
-        `No one appears in ${minTitles} or more of these titles. ` +
+      this.graph.setGraph([], [], "none");
+      this.graph.showMessage(
+        `No one appears in at least ${minTitles} titles. ` +
         "Lower \"Minimum titles per person\" in the view options."
       );
 
       return;
     }
 
-    this.hideMessage();
-    this.setGraph(graph.nodes, graph.links, graph.signature);
+    this.graph.setGraph(graph.nodes, graph.links, graph.signature);
+  }
+}
+
+export class CastGraphCanvas extends Component {
+  containerEl: HTMLElement;
+  private canvas: HTMLCanvasElement;
+  private messageEl: HTMLElement;
+  private probes: Record<keyof Palette, HTMLElement>;
+  private palette: Palette;
+
+  private nodes: GraphNode[] = [];
+  private links: GraphLink[] = [];
+  private neighbors = new Map<GraphNode, Set<GraphNode>>();
+  private graphSignature = "";
+  private simulation: Simulation<GraphNode, GraphLink> | null = null;
+
+  private images = new Map<string, HTMLImageElement>();
+  private transform = { x: 0, y: 0, k: 1 };
+  private autoFit = true;
+  private width = 0;
+  private height = 0;
+
+  private hovered: GraphNode | null = null;
+  private selected: GraphNode | null = null;
+  private focusDistances: { from: GraphNode; distances: Map<GraphNode, number> } | null = null;
+  private drag: DragState | null = null;
+  private pointers = new Map<number, { x: number; y: number }>();
+  private pinch: { startDistance: number; startK: number; anchorX: number; anchorY: number } | null = null;
+  private lastClick: { time: number; x: number; y: number; node: GraphNode | null } | null = null;
+  private frameRequest: number | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+
+  constructor(scrollEl: HTMLElement, private people: People, private open: OpenPerson = people.open, private display?: PeopleOptions) {
+    super();
+    this.containerEl = scrollEl.createDiv({ cls: "who-is-streaming-cast-graph" });
+    this.canvas = this.containerEl.createEl("canvas");
+    this.messageEl = this.containerEl.createDiv({ cls: "who-is-streaming-empty" });
+    this.messageEl.hide();
+
+    const probe = (name: string) =>
+      this.containerEl.createSpan({ cls: `cast-graph-probe probe-${name}` });
+
+    this.probes = {
+      text: probe("text"),
+      muted: probe("muted"),
+      link: probe("link"),
+      background: probe("background"),
+      surface: probe("surface"),
+      cast: probe("cast"),
+      director: probe("director"),
+    };
+    this.palette = this.readPalette();
   }
 
-  private setGraph(nodes: GraphNode[], links: GraphLink[], signature: string): void {
+  onload(): void {
+    this.registerDomEvent(this.canvas, "contextmenu", evt => {
+      const point = this.toGraphPoint(evt);
+      const node = this.nodeAt(point.x, point.y);
+
+      if (node?.kind !== "person") return;
+      this.endDrag();
+      this.people.menu(evt, this.people.fromNode(node, this.links), this.open, this.display);
+    });
+    this.registerDomEvent(this.canvas, "pointerdown", (evt) => this.onPointerDown(evt));
+    this.registerDomEvent(this.canvas, "pointermove", (evt) => this.onPointerMove(evt));
+    this.registerDomEvent(this.canvas, "pointerup", (evt) => this.onPointerUp(evt));
+    this.registerDomEvent(this.canvas, "pointercancel", (evt) => this.onPointerCancel(evt));
+    this.registerDomEvent(this.canvas, "pointerleave", () => this.setHovered(null));
+    this.registerDomEvent(this.canvas, "wheel", (evt) => this.onWheel(evt), { passive: false });
+
+    this.registerEvent(this.people.app.workspace.on("css-change", () => {
+      this.palette = this.readPalette();
+      this.requestDraw();
+    }));
+
+    this.resizeObserver = new ResizeObserver(() => this.onResize());
+    this.resizeObserver.observe(this.containerEl);
+  }
+
+  onunload(): void {
+    this.simulation?.stop();
+    this.simulation = null;
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+
+    if (this.frameRequest !== null) {
+      this.containerEl.win.cancelAnimationFrame(this.frameRequest);
+      this.frameRequest = null;
+    }
+
+    this.images.clear();
+  }
+
+  private root?: GraphNode;
+
+  setGraph(nodes: GraphNode[], links: GraphLink[], signature: string, root?: string): void {
+    this.palette = this.readPalette();
+    this.hideMessage();
+
     if (signature === this.graphSignature) {
       this.requestDraw();
 
@@ -202,6 +228,12 @@ export class CastGraphBasesView extends BasesView {
     }
 
     this.graphSignature = signature;
+    this.root = nodes.find(node => node.id === root);
+
+    if (this.root) {
+      this.root.fx = this.root.fy = 0;
+      this.autoFit = true;
+    }
 
     const previous = new Map(this.nodes.map((node) => [node.id, node]));
     let carriedOver = 0;
@@ -232,9 +264,9 @@ export class CastGraphBasesView extends BasesView {
       this.neighbors.get(link.target)?.add(link.source);
     }
 
-    for (const node of nodes) {
-      if (node.posterUrl) this.loadImage(node.posterUrl);
-    }
+    const urls = new Set(nodes.map(node => node.posterUrl));
+
+    for (const url of this.images.keys()) if (!urls.has(url)) this.images.delete(url);
 
     this.simulation?.stop();
     this.simulation = null;
@@ -258,16 +290,23 @@ export class CastGraphBasesView extends BasesView {
       });
   }
 
-  private loadImage(url: string): void {
+  private loadImage(url: string, node: GraphNode): void {
     if (this.images.has(url)) return;
     const img = createEl("img");
+    const id = node.file && titleIdentity(getFrontmatter(this.people.app, node.file));
 
-    img.onload = () => this.requestDraw();
-    img.src = url;
     this.images.set(url, img);
+
+    img.onload = () => {
+      if (this.images.get(url) === img) this.requestDraw();
+    };
+
+    void this.people.plugin.providers.posters.display(url, id).then(src => {
+      if (src && this.images.get(url) === img) img.src = src;
+    });
   }
 
-  private showMessage(text: string): void {
+  showMessage(text: string): void {
     this.messageEl.setText(text);
     this.messageEl.show();
     this.canvas.hide();
@@ -310,6 +349,12 @@ export class CastGraphBasesView extends BasesView {
     this.requestDraw();
   }
 
+  resetView(): void {
+    this.autoFit = true;
+    this.fitView();
+    this.requestDraw();
+  }
+
   private fitView(): void {
     if (this.nodes.length === 0 || this.width === 0 || this.height === 0) return;
 
@@ -323,6 +368,13 @@ export class CastGraphBasesView extends BasesView {
       maxX = Math.max(maxX, x + node.radius);
       minY = Math.min(minY, y - node.radius);
       maxY = Math.max(maxY, y + node.radius);
+    }
+
+    if (this.root) {
+      maxX = Math.max(maxX, -minX);
+      maxY = Math.max(maxY, -minY);
+      minX = -maxX;
+      minY = -maxY;
     }
 
     const padding = 40;
@@ -477,6 +529,14 @@ export class CastGraphBasesView extends BasesView {
     }
 
     this.lastClick = { time: evt.timeStamp, x: point.screenX, y: point.screenY, node };
+
+    if (node?.kind === "person") {
+      this.lastClick = null;
+      this.open(this.people.fromNode(node, this.links));
+
+      return;
+    }
+
     this.selected = node;
     this.requestDraw();
   }
@@ -534,7 +594,7 @@ export class CastGraphBasesView extends BasesView {
       this.fitView();
       this.requestDraw();
     } else if (node.kind === "movie" && node.file) {
-      void this.app.workspace.openLinkText(node.file.path, "", Keymap.isModEvent(evt));
+      void this.people.app.workspace.openLinkText(node.file.path, "", Keymap.isModEvent(evt));
     }
   }
 
@@ -548,6 +608,7 @@ export class CastGraphBasesView extends BasesView {
     if (drag.mode === "node") {
       drag.node.fx = null;
       drag.node.fy = null;
+      if (drag.node === this.root) drag.node.fx = drag.node.fy = 0;
       this.simulation?.alphaTarget(0);
     }
   }
@@ -597,7 +658,7 @@ export class CastGraphBasesView extends BasesView {
     ctx.translate(x, y);
     ctx.scale(k, k);
 
-    const focus = this.selected ?? this.hovered;
+    const focus = this.root ?? this.selected ?? this.hovered;
     const distances = focus ? this.getFocusDistances(focus) : undefined;
     const dimAlpha = DIM_ALPHA;
     const alphaOf = (node: GraphNode): number => distances ? focusOpacity(distances.get(node), dimAlpha) : 1;
@@ -649,6 +710,12 @@ export class CastGraphBasesView extends BasesView {
     for (const node of byAlpha) {
       if (node.kind !== "movie") continue;
       ctx.globalAlpha = alphaOf(node);
+      const px = (node.x ?? 0) * k + x;
+      const py = (node.y ?? 0) * k + y;
+      const margin = node.radius * k;
+
+      if (px < -margin || py < -margin || px > this.width + margin || py > this.height + margin) continue;
+      if (node.posterUrl && !isBackground(node)) this.loadImage(node.posterUrl, node);
       this.drawPoster(ctx, node, node === focus, isBackground(node), node === this.selected);
     }
 

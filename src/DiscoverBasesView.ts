@@ -1,12 +1,14 @@
-import { BasesAllOptions, BasesView, BasesViewConfig, ButtonComponent, Keymap, QueryController, TFile } from "obsidian";
-import { Show } from "streaming-availability";
-import { decode } from "he";
+import { PosterImages } from "./posterCache";
+import { renderDiscoverItem } from "./discoverTiles";
+import { discoverTmdb } from "./tmdbDiscover";
+import { preferred } from "./providerSettings";
+import { BasesAllOptions, BasesView, BasesViewConfig, ButtonComponent, QueryController } from "obsidian";
+
 import WhoIsStreamingPlugin from "./main";
 import { WhoIsStreamingSettings } from "./settings";
-import { TileMode, TitleTile, readPosterSize, readTileMode, renderTile } from "./titleTiles";
+import { readPosterSize, readTileMode } from "./titleTiles";
 import { isWatched } from "./watchHistory";
-import { getVaultTitles } from "./vaultTitles";
-import { noteKey, showKey } from "./titleId";
+import { vaultTitleLookup } from "./vaultTitles";
 import { DiscoverParams, getDiscoverViewOptions, readDiscoverParams } from "./discoverOptions";
 import { DiscoverItem, fetchDiscoverResults } from "./discoverQuery";
 
@@ -32,17 +34,22 @@ export class DiscoverBasesView extends BasesView {
     super(controller);
     this.plugin = plugin;
     this.containerEl = scrollEl.createDiv({ cls: "who-is-streaming-discover" });
-    void this.plugin.getGenres();
+    this.plugin.discoverViews.add(this);
+    void this.plugin.providers.getGenres();
   }
 
+  private posters = new PosterImages();
+
   onunload(): void {
+    this.posters.clear();
+    this.plugin.discoverViews.delete(this);
     this.clearSettleTimer();
     this.requestId++;
   }
 
   public onDataUpdated(): void {
     const params = readDiscoverParams(this.config, this.plugin.settings);
-    const key = JSON.stringify(params);
+    const key = JSON.stringify([params, preferred(this.plugin.settings, "discoverSource"), this.plugin.settings.country]);
 
     if (key === this.loadedKey) {
       this.renderResults();
@@ -52,6 +59,7 @@ export class DiscoverBasesView extends BasesView {
 
     const isFirstLoad = this.loadedKey === null;
 
+    this.requestId++;
     this.loadedKey = key;
     this.clearSettleTimer();
 
@@ -94,11 +102,29 @@ export class DiscoverBasesView extends BasesView {
 
     this.renderResults();
 
-    const results = await fetchDiscoverResults({
-      api: this.plugin.streamingAvailabilityApi,
-      getGenres: () => this.plugin.getGenres(),
-      hasEnabledServices: Object.keys(this.plugin.settings.streamingServicesToSync).length > 0,
-    }, params, append ? this.nextCursor : undefined);
+    const provider = preferred(this.plugin.settings, "discoverSource");
+    const servicesMatch = params.availability === provider;
+    const results =
+      provider === "streaming" && !servicesMatch && params.list !== "top"
+        ? {
+            items: [],
+            message: "Select Movie of the Night for streaming availability to browse its service catalogs.",
+            warning: "",
+            nextCursor: undefined,
+          }
+        : provider === "tmdb"
+          ? await discoverTmdb(this.plugin, params, append ? this.nextCursor : undefined)
+          : provider === "off"
+            ? { items: [], message: "Select a provider for Discover movies and TV.", warning: "", nextCursor: undefined }
+            : await fetchDiscoverResults(
+                {
+                  api: this.plugin.streamingAvailabilityApi,
+                  getGenres: () => this.plugin.providers.getGenres(),
+                  hasEnabledServices: Object.keys(this.plugin.settings.streamingServicesToSync).length > 0,
+                },
+                params,
+                append ? this.nextCursor : undefined,
+              );
 
     if (requestId !== this.requestId) return;
 
@@ -110,22 +136,10 @@ export class DiscoverBasesView extends BasesView {
     this.renderResults();
   }
 
-  private getServiceNames(show: Show): string[] {
-    const enabled = Object.values(this.plugin.settings.streamingServicesToSync);
-    const names = new Set<string>();
-
-    for (const option of show.streamingOptions?.[this.plugin.settings.country] ?? []) {
-      const service = enabled.find((candidate) => candidate.id === option.service.id);
-
-      if (service && (option.type === "subscription" || option.type === "addon")) names.add(service.name);
-    }
-
-    return [...names];
-  }
-
   private renderResults(): void {
     const el = this.containerEl;
 
+    this.posters.clear();
     el.empty();
 
     if (this.warning) el.createDiv({ cls: "discover-warning", text: this.warning });
@@ -136,21 +150,15 @@ export class DiscoverBasesView extends BasesView {
       return;
     }
 
-    const inVault = new Map<string, { file: TFile; watched: boolean }>();
-
-    for (const title of getVaultTitles(this.app)) {
-      const key = noteKey(title.frontmatter);
-
-      if (key) inVault.set(key, { file: title.file, watched: isWatched(title.frontmatter) });
-    }
-
+    const existing = vaultTitleLookup(this.app);
     const hideInVault = this.config.get("hideInVault") === true;
-    const visible = this.items.filter((item) => !hideInVault || !inVault.has(showKey(item.show)));
+    const visible = this.items.filter((item) => !hideInVault || !existing(item.title));
 
     if (visible.length === 0 && !this.loading) {
-      const text = this.items.length > 0
-        ? "Everything in this list is already in your vault."
-        : "Nothing found. Check that streaming services are enabled in settings, or try different options.";
+      const text =
+        this.items.length > 0
+          ? "All listed titles are already in the vault."
+          : "Nothing found. Check that streaming services are enabled in settings, or try different options.";
 
       el.createDiv({ cls: "who-is-streaming-empty", text });
     }
@@ -163,67 +171,19 @@ export class DiscoverBasesView extends BasesView {
     }
 
     for (const item of visible) {
-      this.renderItem(grid, item, mode, inVault.get(showKey(item.show)));
+      const note = existing(item.title);
+
+      renderDiscoverItem(this.plugin, grid, item, mode, note && { file: note.file, watched: isWatched(note.frontmatter), frontmatter: note.frontmatter, posters: this.posters });
     }
 
     if (this.loading) {
-      el.createDiv({ cls: "discover-status", text: "Loading…" });
+      el.createDiv({ cls: "discover-status", text: "Loading..." });
     } else if (this.nextCursor) {
       const more = el.createDiv({ cls: "discover-status" });
 
-      new ButtonComponent(more).setButtonText("Load more").onClick(() => void this.loadResults(readDiscoverParams(this.config, this.plugin.settings), true));
+      new ButtonComponent(more)
+        .setButtonText("Load more")
+        .onClick(() => void this.loadResults(readDiscoverParams(this.config, this.plugin.settings), true));
     }
-  }
-
-  private buildTile(item: DiscoverItem, inVault: boolean, watched: boolean): TitleTile {
-    const { show } = item;
-    const year = show.releaseYear ?? show.firstAirYear;
-    const names = (values: unknown[] | undefined) => (values ?? []).filter((value): value is string => typeof value === "string");
-
-    return {
-      title: show.title,
-      year: year ? String(year) : undefined,
-      type: show.showType,
-      runtime: show.runtime ? `${show.runtime} min` : undefined,
-      ratings: show.rating ? [`Streaming Availability ${show.rating}`] : [],
-      detail: item.detail || undefined,
-      posterUrl: show.imageSet?.verticalPoster?.w480 ?? show.imageSet?.verticalPoster?.w240,
-      watched,
-      genres: (show.genres ?? []).map((genre) => genre.name),
-      directors: names(show.directors),
-      cast: names(show.cast),
-      services: this.getServiceNames(show),
-      overview: typeof show.overview === "string" ? decode(show.overview) : undefined,
-      action: inVault ? undefined : { label: "Add note" },
-    };
-  }
-
-  private renderItem(grid: HTMLElement, item: DiscoverItem, mode: TileMode, note: { file: TFile; watched: boolean } | undefined): void {
-    const { el, button } = renderTile(grid, this.buildTile(item, note !== undefined, note?.watched === true), mode);
-
-    if (note) {
-      el.addEventListener("click", (evt) => {
-        void this.app.workspace.openLinkText(note.file.path, "", Keymap.isModEvent(evt));
-      });
-
-      return;
-    }
-
-    el.removeClass("clickable");
-    el.addClass("is-not-in-vault");
-
-    let adding = false;
-
-    button?.onClick(() => {
-      if (adding) return;
-      adding = true;
-      button.setDisabled(true).setButtonText("Adding…");
-      void this.plugin.createNoteForTitle(item.show).then((created) => {
-        if (!created) {
-          adding = false;
-          button.setDisabled(false).setButtonText("Add note");
-        }
-      });
-    });
   }
 }

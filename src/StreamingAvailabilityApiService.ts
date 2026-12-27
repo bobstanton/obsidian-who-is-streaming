@@ -1,11 +1,14 @@
+import { labels } from "./providerSettings";
 import { Client, Configuration, Show, ShowType } from "streaming-availability";
 import { StreamingCountrySetting, WhoIsStreamingSettings } from "./settings";
 import { Notice } from "obsidian";
 import { obsidianFetch } from "./obsidianFetch";
 
+type DiscoveryCache<T> = Map<string, { at: number; value: T }>;
+
+const TITLE_CACHE_MS = 15 * 60 * 1000;
 const DISCOVERY_CACHE_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_CHANGE_PAGES = 4;
-const GENRES_CACHE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type DiscoveryChangeType = "new" | "expiring" | "upcoming";
 
@@ -42,12 +45,14 @@ export interface BrowsePage {
 }
 
 export default class StreamingAvailabilityApiService {
-  private discoveryCache = new Map<string, { at: number; value: unknown }>();
+  private readonly changesCache: DiscoveryCache<ChangesLookup> = new Map();
+  private readonly topCache: DiscoveryCache<Show[]> = new Map();
+  private readonly browseCache: DiscoveryCache<BrowsePage> = new Map();
 
   settings: WhoIsStreamingSettings;
   apiClient: Client;
-  apiShowCache: Map<string, Show | undefined>;
-  apiSearchCache: Map<string, Array<Show>>;
+  private readonly apiShowCache: DiscoveryCache<Show> = new Map();
+  private readonly apiSearchCache: DiscoveryCache<Show[]> = new Map();
 
   constructor(settings: WhoIsStreamingSettings) {
     this.settings = settings;
@@ -56,9 +61,6 @@ export default class StreamingAvailabilityApiService {
         apiKey: () => this.settings.apiKey.trim(),
         fetchApi: obsidianFetch,
     }));
-
-    this.apiShowCache = new Map<string, Show | undefined>();
-    this.apiSearchCache = new Map<string, Array<Show>>();
   }
 
   async getCountries(): Promise<{ [key: string]: StreamingCountrySetting }> {
@@ -91,14 +93,16 @@ export default class StreamingAvailabilityApiService {
       return countriesData;
     } catch (error: unknown) {
       await this.handleApiError(error);
+
       return {};
     }
   }
 
-  async getShowByTmdbId(showType: string, tmdb_id: number, showNotice: boolean = true, forceRefresh: boolean = false): Promise<Show | undefined> {
-    const cacheKey = `getShowByTmdbId|${showType}/${tmdb_id}`;
+  async getShowByTmdbId(showType: string, tmdb_id: number, showNotice = true, forceRefresh = false, seriesGranularity: "show" | "season" = "show"): Promise<Show | undefined> {
+    const cacheKey = `getShowByTmdbId|${seriesGranularity}|${this.settings.country}|${showType}/${tmdb_id}`;
     const cachedResponse = this.apiShowCache.get(cacheKey);
-    if (cachedResponse && !forceRefresh) return cachedResponse;
+
+    if (cachedResponse && !forceRefresh && Date.now() - cachedResponse.at < TITLE_CACHE_MS) return cachedResponse.value;
 
     const tmdbIdType = showType === "movie" ? "movie" : "tv";
 
@@ -106,13 +110,16 @@ export default class StreamingAvailabilityApiService {
       const apiResponse = await this.apiClient.showsApi.getShowRaw({
         id: `${tmdbIdType}/${tmdb_id}`,
         country: this.settings.country,
-        seriesGranularity: "show",
+        seriesGranularity,
       });
 
       this.checkRateLimitHeaders(apiResponse.raw);
 
       const show = await apiResponse.value();
-      this.apiShowCache.set(cacheKey, show);
+
+      if (this.apiShowCache.size >= 250) this.apiShowCache.delete(this.apiShowCache.keys().next().value ?? "");
+      this.apiShowCache.set(cacheKey, { value: show, at: Date.now() });
+
       return show;
     } catch (error: unknown) {
       if (!showNotice) {
@@ -120,6 +127,7 @@ export default class StreamingAvailabilityApiService {
       }
 
       await this.handleApiError(error, showNotice);
+
       return undefined;
     }
   }
@@ -129,9 +137,10 @@ export default class StreamingAvailabilityApiService {
       return [];
     }
 
-    const cacheKey = `searchForShowsByTitle|${showType ?? "any"}|${searchTerm}`;
+    const cacheKey = `searchForShowsByTitle|${this.settings.country}|${showType ?? "any"}|${searchTerm}`;
     const cachedResponse = this.apiSearchCache.get(cacheKey);
-    if (cachedResponse) return cachedResponse;
+
+    if (cachedResponse && Date.now() - cachedResponse.at < TITLE_CACHE_MS) return cachedResponse.value;
 
     try {
       const apiResponse = await this.apiClient.showsApi.searchShowsByTitleRaw({
@@ -143,11 +152,14 @@ export default class StreamingAvailabilityApiService {
       this.checkRateLimitHeaders(apiResponse.raw);
 
       const results = await apiResponse.value();
-      this.apiSearchCache.set(cacheKey, results);
+
+      if (this.apiSearchCache.size >= 100) this.apiSearchCache.delete(this.apiSearchCache.keys().next().value ?? "");
+      this.apiSearchCache.set(cacheKey, { at: Date.now(), value: results });
 
       return results;
     } catch (error: unknown) {
       await this.handleApiError(error);
+
       return [];
     }
   }
@@ -156,18 +168,18 @@ export default class StreamingAvailabilityApiService {
     return [...new Set(Object.values(this.settings.streamingServicesToSync).map((service) => service.id))];
   }
 
-  private async cachedDiscovery<T>(key: string, force: boolean, load: () => Promise<T>): Promise<T | undefined> {
+  private async cachedDiscovery<T>(cache: DiscoveryCache<T>, key: string, force: boolean, load: () => Promise<T>): Promise<T | undefined> {
     const cacheKey = `${this.settings.country}|${key}`;
-    const cached = this.discoveryCache.get(cacheKey);
+    const cached = cache.get(cacheKey);
 
     if (!force && cached && Date.now() - cached.at < DISCOVERY_CACHE_MS) {
-      return cached.value as T;
+      return cached.value;
     }
 
     try {
       const value = await load();
 
-      this.discoveryCache.set(cacheKey, { at: Date.now(), value });
+      cache.set(cacheKey, { at: Date.now(), value });
 
       return value;
     } catch (error: unknown) {
@@ -191,7 +203,7 @@ export default class StreamingAvailabilityApiService {
     const maxPages = options.maxPages ?? DEFAULT_CHANGE_PAGES;
     const key = `changes|${changeType}|${options.showType ?? "any"}|${catalogs.join(",")}|${maxPages}`;
 
-    return this.cachedDiscovery(key, options.force === true, async () => {
+    return this.cachedDiscovery(this.changesCache, key, options.force === true, async () => {
       const found = new Map<string, ChangedShow>();
       let cursor: string | undefined;
       let complete = false;
@@ -241,7 +253,7 @@ export default class StreamingAvailabilityApiService {
   async getTopShows(serviceId: string, showType?: ShowType, force = false): Promise<Show[] | undefined> {
     if (!this.validateApiKey()) return undefined;
 
-    return this.cachedDiscovery(`top|${serviceId}|${showType ?? "any"}`, force, async () => {
+    return this.cachedDiscovery(this.topCache, `top|${serviceId}|${showType ?? "any"}`, force, async () => {
       const apiResponse = await this.apiClient.showsApi.getTopShowsRaw({
         country: this.settings.country,
         service: serviceId,
@@ -265,7 +277,7 @@ export default class StreamingAvailabilityApiService {
       return undefined;
     }
 
-    return this.cachedDiscovery(`browse|${catalogs.join(",")}|${JSON.stringify(filters)}`, force, async () => {
+    return this.cachedDiscovery(this.browseCache, `browse|${catalogs.join(",")}|${JSON.stringify(filters)}`, force, async () => {
       const apiResponse = await this.apiClient.showsApi.searchShowsByFiltersRaw({
         country: this.settings.country,
         catalogs,
@@ -291,28 +303,18 @@ export default class StreamingAvailabilityApiService {
   }
 
   async getGenres(): Promise<{ id: string; name: string }[]> {
-    const cached = this.settings.genresCache ?? [];
-    const ageMs = Date.now() - (this.settings.genresCacheAsOf ?? 0);
-
-    if (cached.length > 0 && ageMs < GENRES_CACHE_MS) return cached;
-    if (!this.hasApiKey()) return cached;
+    if (!this.hasApiKey()) return [];
 
     try {
       const apiResponse = await this.apiClient.genresApi.getGenresRaw({ outputLanguage: "en" });
 
       this.checkRateLimitHeaders(apiResponse.raw);
-      const genres = (await apiResponse.value()).map((genre) => ({ id: genre.id, name: genre.name }));
 
-      if (genres.length === 0) return cached;
-
-      this.settings.genresCache = genres;
-      this.settings.genresCacheAsOf = Date.now();
-
-      return genres;
+      return (await apiResponse.value()).map((genre) => ({ id: genre.id, name: genre.name }));
     } catch (error: unknown) {
       console.debug("Who Is Streaming: genre list could not be refreshed", error);
 
-      return cached;
+      return [];
     }
   }
 
@@ -323,14 +325,17 @@ export default class StreamingAvailabilityApiService {
 
     const status = error.response.status;
     const message = await this.getApiErrorMessage(error, status);
+
     if (showNotice) {
       new Notice(message, status === 429 ? 10000 : 5000);
     }
+
     return message;
   }
 
   async getApiErrorMessage(error: ApiError, status: number): Promise<string> {
     const responseMessage = await readResponseMessage(error.response);
+
     if (responseMessage) {
       return responseMessage;
     }
@@ -358,7 +363,8 @@ export default class StreamingAvailabilityApiService {
 
   validateApiKey(): boolean {
     if (!this.hasApiKey()) {
-      new Notice("Add a valid Streaming Availability API key in settings.");
+      new Notice(`Add a valid ${labels.streaming} API key in settings.`);
+
       return false;
     }
 
@@ -368,6 +374,7 @@ export default class StreamingAvailabilityApiService {
   getDaysDifference(date1: Date, date2: Date): number {
     const timeDifference = date2.getTime() - date1.getTime();
     const daysDifference = Math.floor(timeDifference / (1000 * 3600 * 24));
+
     return daysDifference;
   }
 
@@ -377,6 +384,7 @@ export default class StreamingAvailabilityApiService {
     }
 
     const headers = response.headers;
+
     if (!headers) {
       return;
     }
@@ -391,6 +399,7 @@ export default class StreamingAvailabilityApiService {
 
     const limitNum = parseRateLimitHeader(limit);
     const remainingNum = parseRateLimitHeader(remaining);
+
     if (limitNum === undefined || remainingNum === undefined || limitNum <= 0) {
       return;
     }
@@ -398,9 +407,10 @@ export default class StreamingAvailabilityApiService {
     const percentageUsed = ((limitNum - remainingNum) / limitNum) * 100;
 
     if (percentageUsed >= this.settings.rateLimitWarningThreshold) {
-      let message = `⚠️ API Rate Limit Warning: ${formatRateLimitValue(remainingNum)}/${formatRateLimitValue(limitNum)} requests remaining (${percentageUsed.toFixed(0)}% used)`;
+      let message = `⚠️ API rate limit warning: ${formatRateLimitValue(remainingNum)}/${formatRateLimitValue(limitNum)} requests remaining (${percentageUsed.toFixed(0)}% used)`;
 
       const resetMessage = getRateLimitResetMessage(reset);
+
       if (resetMessage) {
         message += `. ${resetMessage}`;
       }
@@ -441,6 +451,7 @@ async function readResponseMessage(response: ApiError["response"]): Promise<stri
 
   try {
     const data = await response.clone().json();
+
     return data.message;
   } catch {
     return undefined;
@@ -474,6 +485,7 @@ const RATE_LIMIT_HEADER_NAMES = {
 function getRateLimitHeader(headers: Headers, names: string[]): string | null {
   for (const name of names) {
     const value = headers.get(name);
+
     if (value !== null) {
       return value;
     }
@@ -484,6 +496,7 @@ function getRateLimitHeader(headers: Headers, names: string[]): string | null {
 
 function parseRateLimitHeader(value: string): number | undefined {
   const parsed = Number(value);
+
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
@@ -493,6 +506,7 @@ function getRateLimitResetMessage(reset: string | null): string | undefined {
   }
 
   const resetValue = parseRateLimitHeader(reset);
+
   if (resetValue === undefined || resetValue <= 0) {
     return undefined;
   }

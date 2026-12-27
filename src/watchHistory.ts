@@ -38,10 +38,15 @@ export function readWatchDates(fm: Record<string, unknown>, property: string = W
   return [...days].sort();
 }
 
+export function effectiveWatchDates(fm: Record<string, unknown>, property = WATCHED_DATES_PROPERTY): string[] {
+  const dates = readWatchDates(fm, property);
+
+  return dates.length || property !== WATCHED_DATES_PROPERTY ? dates : readWatchDates(fm, WATCHED_PROPERTY);
+}
+
 export function isWatched(fm: Record<string, unknown>, datesProperty: string = WATCHED_DATES_PROPERTY): boolean {
   return fm[WATCHED_PROPERTY] === true
-    || readWatchDates(fm, WATCHED_PROPERTY).length > 0
-    || readWatchDates(fm, datesProperty).length > 0;
+    || effectiveWatchDates(fm, datesProperty).length > 0;
 }
 
 export function addWatchDates(fm: Record<string, unknown>, days: string[]): boolean {

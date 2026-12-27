@@ -1,27 +1,56 @@
+import { isRecord } from "./frontmatterUtils";
+import { labels } from "./providerSettings";
 import { Notice, requestUrl } from "obsidian";
 import { WhoIsStreamingSettings } from "./settings";
-import { TitleType } from "./titleId";
-import { MAX_YEAR_DIFFERENCE, TmdbDetails, TmdbSearchResult, parseDetails, parseFoundId, parseSearchResults, pickMovie } from "./tmdb";
+import { numericId, type TitleId, type TitleType } from "./titleId";
+import { matchCredits, parsePeople, parseProfile, MAX_YEAR_DIFFERENCE, TmdbSearchResult, parseFoundId, parseSearchResults, pickMovie } from "./tmdb";
 
 const API_URL = "https://api.themoviedb.org/3";
 const MAX_RETRIES = 3;
 
 export default class TmdbApiService {
-  private cache = new Map<string, unknown>();
+  private cache = new Map<string, { body: unknown; expires: number }>();
+  private posterSizes?: Promise<number[]>;
   private warnedAboutKey = false;
 
   constructor(private settings: WhoIsStreamingSettings) {}
+
+  clearCache(){
+    this.cache.clear();
+    this.posterSizes = undefined;
+    this.warnedAboutKey=false;
+  }
 
   isConfigured(): boolean {
     return this.settings.tmdbApiKey.trim().length > 0;
   }
 
-  async findByExternalId(type: TitleType, ids: { imdbId?: string; tvdbId?: string }): Promise<number | undefined> {
-    const sources: [string | undefined, string][] = [[ids.imdbId, "imdb_id"], [ids.tvdbId, "tvdb_id"]];
+  async previewPoster(url: string, width: number): Promise<string> {
+    if (!url.startsWith("https://image.tmdb.org/t/p/w500/") || !this.isConfigured()) return url;
+    this.posterSizes ??= this.get("/configuration", {}).then(data => {
+      const images = isRecord(data) ? data.images : undefined;
+
+      if (!isRecord(images) || !Array.isArray(images.poster_sizes)) return [];
+
+      return images.poster_sizes.flatMap((size: unknown) =>
+        typeof size === "string" && /^w\d+$/.test(size) ? [Number(size.slice(1))] : [],
+      ).sort((a, b) => a - b);
+    }).catch(() => []);
+    const size = (await this.posterSizes).find(size => size >= width);
+
+    return size && size < 500 ? url.replace("/w500/", "/w" + size + "/") : url;
+  }
+
+  async findByExternalId(type: TitleType, ids: { tvdbId?: number; wikiId?: string; imdbId?: string }): Promise<number | undefined> {
+    const tvdb = type === "series" && numericId(ids.tvdbId);
+    const sources: [string, string][] = [];
+
+    if (tvdb) sources.push([String(tvdb), "tvdb_id"]);
+    if (ids.wikiId && /^Q\d+$/.test(ids.wikiId)) sources.push([ids.wikiId, "wikidata_id"]);
+    if (!sources.length && ids.imdbId && /^tt\d+$/.test(ids.imdbId)) sources.push([ids.imdbId, "imdb_id"]);
 
     for (const [externalId, source] of sources) {
-      if (!externalId) continue;
-      const response = await this.get(`/find/${encodeURIComponent(externalId)}`, { external_source: source });
+      const response = await this.get("/find/" + externalId, { external_source: source });
       const found = parseFoundId(type, response);
 
       if (found !== undefined) return found;
@@ -48,11 +77,44 @@ export default class TmdbApiService {
     return pickMovie(await this.searchMovies(title), title, year, MAX_YEAR_DIFFERENCE);
   }
 
-  async getDetails(type: TitleType, id: number): Promise<TmdbDetails | undefined> {
-    return parseDetails(type, id, await this.get(`/${type === "movie" ? "movie" : "tv"}/${id}`, { append_to_response: "credits" }));
+  getTitleCredits(title: TitleId) {
+    const path = title.type === "movie" ? "/movie/" : "/tv/";
+
+    return this.get(path + title.tmdbId, { append_to_response: "credits,external_ids" });
   }
 
-  private async get(path: string, params: Record<string, string>): Promise<unknown> {
+  getSeriesCredits(id: number) {
+    return this.get("/tv/" + id + "/aggregate_credits", {});
+  }
+
+  async findPerson(name: string, director: boolean, title?: TitleId) {
+    if (title?.tmdbId) {
+      const details = await this.getTitleCredits(title);
+      let matches = matchCredits(details, name, director);
+
+      if (!matches.length && title.type === "series" && details) {
+        matches = matchCredits(await this.getSeriesCredits(title.tmdbId), name, director);
+      }
+
+      if (matches.length) return { matches, confirmed: matches.length === 1, failed: false };
+    }
+
+    return { ...await this.searchPeople(name), confirmed: false };
+  }
+
+  async searchPeople(name: string, page = 1) {
+    const results = await this.get("/search/person", { query: name, include_adult: "false", page: String(page) });
+    const valid = isRecord(results) && Array.isArray(results.results);
+    const pages = valid ? numericId(results.total_pages) ?? 1 : 1;
+
+    return { matches: parsePeople(results), pages: Math.min(pages, 500), failed: !valid };
+  }
+
+  async getPerson(id: number) {
+    return parseProfile(await this.get("/person/" + id, { append_to_response: "external_ids" }));
+  }
+
+  async get(path: string, params: Record<string, string>): Promise<unknown> {
     const key = this.settings.tmdbApiKey.trim();
 
     if (key.length === 0) return undefined;
@@ -60,7 +122,9 @@ export default class TmdbApiService {
     const query = new URLSearchParams(params);
     const cacheKey = `${path}?${query.toString()}`;
 
-    if (this.cache.has(cacheKey)) return this.cache.get(cacheKey);
+    const cached = this.cache.get(cacheKey);
+
+    if (cached && cached.expires > Date.now()) return cached.body;
 
     const isToken = key.includes(".");
     const headers: Record<string, string> = { Accept: "application/json" };
@@ -86,7 +150,10 @@ export default class TmdbApiService {
       }
 
       if (status === 200) {
-        this.cache.set(cacheKey, body);
+        const lifetime = /^\/person\/\d+$/.test(path) ? 30 * 86400000 : 900000;
+
+        if (this.cache.size>=250)this.cache.delete(this.cache.keys().next().value ?? "");
+        if (key===this.settings.tmdbApiKey.trim()) this.cache.set(cacheKey, { body, expires: Date.now() + lifetime });
 
         return body;
       }
@@ -100,7 +167,7 @@ export default class TmdbApiService {
 
       if (status === 401 && !this.warnedAboutKey) {
         this.warnedAboutKey = true;
-        new Notice("TMDB rejected the API key. Check it in settings.", 10000);
+        new Notice(`${labels.tmdb} rejected the API key. Check it in settings.`, 10000);
       }
 
       return undefined;

@@ -1,6 +1,7 @@
+import { creditNames } from "./credits";
 import { getFrontmatterNumber, getFrontmatterString, getFrontmatterStringArray, isTitleNote } from "./frontmatterUtils";
 import { EPISODES_WATCHED_PROPERTY, RUNTIME_PROPERTY, TYPE_PROPERTY, YEAR_PROPERTY } from "./properties";
-import { isWatched, readWatchDates, toDayString } from "./watchHistory";
+import { isWatched, effectiveWatchDates, toDayString } from "./watchHistory";
 
 export const DEFAULT_LIST_LENGTH = 10;
 const MS_PER_DAY = 86_400_000;
@@ -131,7 +132,7 @@ function readTitles(notes: StatsNote[], period: Period, datesProperty: string, r
   for (const { name, path, frontmatter } of notes) {
     if (!isTitleNote(frontmatter)) continue;
 
-    const allWatchDays = readWatchDates(frontmatter, datesProperty);
+    const allWatchDays = effectiveWatchDates(frontmatter, datesProperty);
     const watchDays = allWatchDays.filter((day) =>
       (period.start === null || day >= period.start) && (period.end === null || day <= period.end)
     );
@@ -145,8 +146,8 @@ function readTitles(notes: StatsNote[], period: Period, datesProperty: string, r
       runtimeMinutes: getFrontmatterNumber(frontmatter, RUNTIME_PROPERTY),
       episodesWatched: getFrontmatterNumber(frontmatter, EPISODES_WATCHED_PROPERTY),
       genres: getFrontmatterStringArray(frontmatter, "Genres") ?? [],
-      cast: getFrontmatterStringArray(frontmatter, "Cast") ?? [],
-      directors: getFrontmatterStringArray(frontmatter, "Directors") ?? [],
+      cast: creditNames(frontmatter, false),
+      directors: creditNames(frontmatter, true),
       myRating: getFrontmatterNumber(frontmatter, ratingProperty),
       frontmatter,
       allWatchDays,
@@ -250,7 +251,7 @@ export function buildStatsModel(notes: StatsNote[], options: StatsOptions): Stat
 
   if (scope === "watched" && !hasWatchHistory) {
     scope = "all";
-    fallbackNotice = `No watch history found, so these numbers cover every title in the base. Add dates to "${datesProperty}" or run "Mark as watched today" to track what you watch.`;
+    fallbackNotice = `No watch history. Statistics include all titles. Add dates to "${datesProperty}" or run "Mark as watched today".`;
   }
 
   const weight = (title: Title): number => {
@@ -278,7 +279,7 @@ export function buildStatsModel(notes: StatsNote[], options: StatsOptions): Stat
     measure,
     scope,
     scopeLabel,
-    subtitle: `${period.label} · ${measureLabel}`,
+    subtitle: `${period.label} - ${measureLabel}`,
     listLength,
     fallbackNotice,
     hasWatchHistory,
@@ -367,7 +368,7 @@ function computeTimeline(titles: Title[], period: Period): { unit: "month" | "ye
       const month = (startMonth - 1 + index) % 12;
       const year = startYear + Math.floor((startMonth - 1 + index) / 12);
       const key = `${year}-${String(month + 1).padStart(2, "0")}`;
-      const label = month === 0 ? `${MONTH_NAMES[month]} ’${String(year).slice(2)}` : MONTH_NAMES[month];
+      const label = month === 0 ? `${MONTH_NAMES[month]} ${year}` : MONTH_NAMES[month];
 
       const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
       const fullLabel = `${MONTH_NAMES[month]} ${year}`;
@@ -453,7 +454,7 @@ function computeRanked(titles: Title[], kind: "genre" | "cast" | "director", nam
     .map((total): BarRow => {
       const display = formatMeasure(total.value, measure);
       const averageRating = total.rated > 0 ? total.ratingSum / total.rated : undefined;
-      const rating = averageRating !== undefined ? ` · your average rating ${formatRating(averageRating)}` : "";
+      const rating = averageRating !== undefined ? ` - average personal rating ${formatRating(averageRating)}` : "";
 
       const tooltip = stacked ? stackedTooltip(total.label, total.value, total.watched) : `${total.label}: ${display}`;
 
@@ -552,7 +553,7 @@ function computeAvailability(titles: Title[], sources: AvailabilitySource[], sta
       const available = titles.filter((title) => source.isAvailable(title.frontmatter));
       const value = available.length;
       const watched = available.filter((title) => title.watches > 0).length;
-      const display = `${formatCount(value)} · ${formatShare(value, titles.length)}`;
+      const display = `${formatCount(value)} - ${formatShare(value, titles.length)}`;
 
       return {
         label: source.name,

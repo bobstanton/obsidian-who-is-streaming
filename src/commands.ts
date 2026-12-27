@@ -1,3 +1,5 @@
+import { preferred } from "./providerSettings";
+import { choosePoster } from "./TitleSelectModal";
 import { LetterboxdImportModal } from "./LetterboxdImportModal";
 import { exportForLetterboxd } from "./letterboxdExport";
 import type WhoIsStreamingPlugin from "./main";
@@ -19,6 +21,18 @@ function getCommands(plugin: WhoIsStreamingPlugin): CommandSpec[] {
 
   return [
     { id: "search", name: "Search", note: true, run: () => plugin.searchActiveNote() },
+    { id:"choose-poster", name:"Choose poster", note:true,run:()=>choosePoster(plugin.providers) },
+    {
+      id: "download-missing-posters",
+      name: "Download missing posters",
+      available: () => plugin.settings.posterMode === "plugin",
+      run: () => plugin.providers.posters.run("download"),
+    },
+    {
+      id: "convert-poster-paths",
+      name: "Convert poster paths to URLs",
+      run: () => plugin.providers.posters.run("convert"),
+    },
     { id: "refresh", name: "Refresh", note: true, run: () => plugin.refreshActiveNote() },
     { id: "bulk-refresh", name: "Bulk refresh", run: () => plugin.bulkRefresh() },
     {
@@ -27,7 +41,7 @@ function getCommands(plugin: WhoIsStreamingPlugin): CommandSpec[] {
       available: () => plugin.getImportedNotesToRefresh().length > 0,
       run: () => plugin.refreshImportedNotes(),
     },
-    { id: "check-leaving-soon", name: "Check what's leaving soon", run: () => plugin.checkLeavingSoon() },
+    { id: "check-leaving-soon", name: "Check what's leaving soon", available: () => plugin.settings.catalogKey.startsWith("streaming:"), run: () => plugin.checkLeavingSoon() },
 
     { id: "tmdb-refresh", name: "TMDB: refresh", note: true, available: hasTmdb, run: () => tmdb.refreshActiveNote() },
     { id: "tmdb-bulk-refresh", name: "TMDB: bulk refresh", available: hasTmdb, run: () => tmdb.refreshAllNotes() },
@@ -39,7 +53,7 @@ function getCommands(plugin: WhoIsStreamingPlugin): CommandSpec[] {
     {
       id: "letterboxd-import",
       name: "Letterboxd: import",
-      run: () => new LetterboxdImportModal(plugin.app, plugin.settings, tmdb.isConfigured() ? tmdb : undefined).open(),
+      run: () => new LetterboxdImportModal(plugin.app, plugin.settings, preferred(plugin.settings,"movieSearch") !== "off" ? plugin.providers : undefined).open(),
     },
     { id: "letterboxd-export-watched", name: "Letterboxd: export watched films", run: () => exportForLetterboxd(plugin, "watched") },
     { id: "letterboxd-export-watchlist", name: "Letterboxd: export watchlist", run: () => exportForLetterboxd(plugin, "watchlist") },

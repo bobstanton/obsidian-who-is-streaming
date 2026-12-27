@@ -44,10 +44,14 @@ export function frontmatterNotEquals(fm: Record<string, unknown>, key: string, n
   return typeof value === "string" && value !== notExpected;
 }
 
+export function hasOwnKey<T extends object>(object: T, key: unknown): key is Extract<keyof T, string> {
+  return typeof key === "string" && Object.prototype.hasOwnProperty.call(object, key);
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function isTitleNote(fm: Record<string, unknown>): boolean {
-  return fm[TMDB_ID_PROPERTY] != null || typeof fm[LETTERBOXD_PROPERTY] === "string";
+  return (fm.Type === "series" && (fm.tvmaze_id != null || fm.tvdb_id != null)) || ((fm.Type === "series" || fm.Type === "movie") && (fm.imdb_id != null || fm.wikidata_id != null)) || fm[TMDB_ID_PROPERTY] != null || typeof fm[LETTERBOXD_PROPERTY] === "string";
 }

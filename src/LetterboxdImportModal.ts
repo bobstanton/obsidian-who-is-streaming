@@ -39,7 +39,7 @@ export class LetterboxdImportModal extends Modal {
 
     intro.appendText("Choose the ZIP file from ");
     intro.createEl("a", { text: "Letterboxd's export page", href: LETTERBOXD_EXPORT_URL });
-    intro.appendText(", or any of the CSV files inside it. Watched dates, ratings and your watchlist are added to your notes.");
+    intro.appendText(" or a CSV file from the archive to import watched dates, ratings and watchlist entries.");
 
     if (problem) contentEl.createEl("p", { cls: "letterboxd-import-problem", text: problem });
 
@@ -114,7 +114,7 @@ export class LetterboxdImportModal extends Modal {
 
     new Setting(contentEl)
       .setName("Include watchlist")
-      .setDesc("Create notes for films you haven't watched yet.")
+      .setDesc("Create notes for unwatched films.")
       .addToggle((toggle) => toggle.setValue(this.options.includeWatchlist).onChange((value) => {
         this.options.includeWatchlist = value;
         refresh();
@@ -122,15 +122,15 @@ export class LetterboxdImportModal extends Modal {
 
     new Setting(contentEl)
       .setName("Replace existing ratings")
-      .setDesc("Off keeps a rating already in a note. On overwrites it with the imported rating.")
+      .setDesc("Overwrite ratings in existing notes with imported ratings.")
       .addToggle((toggle) => toggle.setValue(this.options.replaceRatings).onChange((value) => {
         this.options.replaceRatings = value;
       }));
 
     if (this.enricher) {
       new Setting(contentEl)
-        .setName("Add details from TMDB")
-        .setDesc("Looks each film up on TMDB to identify it and fill the fields whose source is TMDB. Doesn't use your Streaming Availability API quota.")
+        .setName("Add title details")
+        .setDesc("Match films by title and year.")
         .addToggle((toggle) => toggle.setValue(this.useEnricher).onChange((value) => {
           this.useEnricher = value;
         }));
@@ -177,7 +177,7 @@ export class LetterboxdImportModal extends Modal {
     const { contentEl } = this;
 
     contentEl.empty();
-    const status = contentEl.createEl("p", { text: "Importing…" });
+    const status = contentEl.createEl("p", { text: "Importing..." });
     const progress = contentEl.createEl("progress", { cls: "letterboxd-import-progress" });
 
     progress.max = plan.items.length;
@@ -186,7 +186,7 @@ export class LetterboxdImportModal extends Modal {
     const enricher = this.useEnricher ? this.enricher : undefined;
     const result = await runImport(this.app, plan, { ...this.options, enricher }, (done, total) => {
       progress.value = done;
-      status.setText(`Importing ${Math.min(done + 1, total).toLocaleString()} of ${total.toLocaleString()}…`);
+      status.setText(`Importing ${Math.min(done + 1, total).toLocaleString()} of ${total.toLocaleString()}...`);
 
       return !this.cancelled;
     });
@@ -212,9 +212,7 @@ export class LetterboxdImportModal extends Modal {
     if (result.created > 0) {
       contentEl.createEl("p", {
         cls: "letterboxd-import-note",
-        text: enricher
-          ? "New notes have the fields whose source is TMDB filled in, but no streaming availability yet. Run the command for refreshing imported notes to add it; it uses one Streaming Availability API request per note and stops at your bulk refresh limit."
-          : "New notes have no poster, cast or streaming details yet. Run the command for refreshing imported notes to add them; it uses one Streaming Availability API request per note and stops at your bulk refresh limit.",
+        text: `Run "Refresh imported notes" to add ${enricher ? "streaming availability" : "posters, cast and streaming availability"}. Each note uses one Streaming Availability API request. The bulk refresh limit applies.`,
       });
     }
 
@@ -225,7 +223,7 @@ export class LetterboxdImportModal extends Modal {
         failures.createEl("li", { text: `${failure.name}: ${failure.reason}` });
       }
 
-      if (result.failed.length > 10) failures.createEl("li", { text: `…and ${result.failed.length - 10} more (see the developer console).` });
+      if (result.failed.length > 10) failures.createEl("li", { text: `See the developer console for ${result.failed.length - 10} more failures.` });
     }
 
     new Setting(contentEl).addButton((button) => button.setButtonText("Close").setCta().onClick(() => this.close()));

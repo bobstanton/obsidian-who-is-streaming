@@ -1,3 +1,4 @@
+import { PosterImages } from "./posterCache";
 import { BasesAllOptions, BasesView, BasesViewConfig, QueryController, TFile, setIcon, setTooltip } from "obsidian";
 import WhoIsStreamingPlugin from "./main";
 import { frontmatterEquals, frontmatterNotEquals } from "./frontmatterUtils";
@@ -16,7 +17,7 @@ const PANELS = [
   { key: "showCast", name: "Cast" },
   { key: "showDirectors", name: "Directors" },
   { key: "showDecades", name: "Release decade" },
-  { key: "showRatings", name: "Your ratings" },
+  { key: "showRatings", name: "Personal ratings" },
   { key: "showAvailability", name: "Where to watch" },
 ] as const;
 
@@ -26,10 +27,11 @@ export class StatsBasesView extends BasesView {
   type = StatsViewType;
   containerEl: HTMLElement;
   plugin: WhoIsStreamingPlugin;
+  private posters = new PosterImages();
 
   private columnCharts = new ResizeObserver((entries) => {
     for (const entry of entries) {
-      if (entry.target.instanceOf(HTMLElement)) fitColumnLabels(entry.target);
+      fitColumnLabels(entry.target);
     }
   });
 
@@ -43,6 +45,7 @@ export class StatsBasesView extends BasesView {
   }
 
   onunload(): void {
+    this.posters.clear();
     this.columnCharts.disconnect();
     this.plugin.unregisterStatsView(this);
   }
@@ -135,7 +138,7 @@ export class StatsBasesView extends BasesView {
             filter: (prop) => prop.startsWith("note."),
           },
           {
-            displayName: "Your rating",
+            displayName: "Personal rating",
             type: "property",
             key: "ratingProperty",
             placeholder: MY_RATING_PROPERTY,
@@ -180,13 +183,14 @@ export class StatsBasesView extends BasesView {
   }
 
   private render(): void {
+    this.posters.clear();
     this.columnCharts.disconnect();
     this.containerEl.empty();
 
     const model = this.buildModel();
 
     if (!model) {
-      this.containerEl.createDiv({ cls: "who-is-streaming-empty", text: "No titles with a TMDB ID found." });
+      this.containerEl.createDiv({ cls: "who-is-streaming-empty", text: "No titles found." });
 
       return;
     }
@@ -219,11 +223,11 @@ export class StatsBasesView extends BasesView {
     if (isOn("showSummary")) this.renderTiles(model);
 
     const grid = this.containerEl.createDiv({ cls: "stats-grid" });
-    const listSubtitle = `${model.subtitle} · top ${model.listLength}`;
+    const listSubtitle = `${model.subtitle} - top ${model.listLength}`;
 
     if (model.hasWatchHistory && isOn("showTimeline")) {
       const unit = model.timeline?.unit ?? "month";
-      const panel = this.createPanel(grid, "timeline", "Watches over time", `${model.period.label} · watches per ${unit}`, true);
+      const panel = this.createPanel(grid, "timeline", "Watches over time", `${model.period.label} - watches per ${unit}`, true);
 
       if (model.timeline) this.renderColumns(panel, model.timeline.rows);
       else panel.createDiv({ cls: "stats-panel-empty", text: "No dated watches in this period." });
@@ -237,7 +241,7 @@ export class StatsBasesView extends BasesView {
     if (isOn("showDecades")) this.renderColumns(this.createPanel(grid, "decades", "Release decade", model.subtitle), model.decades);
 
     if (isOn("showRatings")) {
-      const panel = this.createPanel(grid, "ratings", "Your ratings", `${model.period.label} · ${model.scopeLabel}`);
+      const panel = this.createPanel(grid, "ratings", "Personal ratings", `${model.period.label} - ${model.scopeLabel}`);
 
       if (model.ratings.length > 0) this.renderColumns(panel, model.ratings);
       else panel.createDiv({ cls: "stats-panel-empty", text: "No titles rated yet." });
@@ -248,7 +252,7 @@ export class StatsBasesView extends BasesView {
         grid,
         "availability",
         "Where to watch",
-        `Every title in the base · ${model.availability.anywhereShare} available on at least one`
+        `${model.availability.anywhereShare} of titles available from at least one source`
       );
 
       this.renderBars(panel, model.availability.rows);
@@ -268,13 +272,13 @@ export class StatsBasesView extends BasesView {
       if (detail) tile.createDiv({ cls: "stats-tile-detail", text: detail });
     };
 
-    addTile("titles", filtered ? "Matching titles" : "Titles in base", formatCount(totals.titles), `${formatCount(totals.movies)} movies · ${formatCount(totals.series)} series`);
+    addTile("titles", filtered ? "Matching titles" : "Titles in base", formatCount(totals.titles), `${formatCount(totals.movies)} movies - ${formatCount(totals.series)} series`);
 
     if (totals.watches === 0) {
       addTile("watched", "Watched", "0", periodLabel);
     } else {
-      addTile("watched", "Watched", formatCount(totals.watched), `${periodLabel} · ${formatShare(totals.watched, totals.titles)} of ${filtered ? "these" : "the base"}`);
-      const seriesDays = totals.seriesDays > 0 ? ` · ${pluralise(totals.seriesDays, "day", "days")} of series` : "";
+      addTile("watched", "Watched", formatCount(totals.watched), `${periodLabel} - ${formatShare(totals.watched, totals.titles)} of ${filtered ? "these" : "the base"}`);
+      const seriesDays = totals.seriesDays > 0 ? ` - ${pluralise(totals.seriesDays, "day", "days")} of series` : "";
 
       addTile("watches", "Watches", formatCount(totals.watches), `${formatCount(totals.rewatches)} rewatches${seriesDays}`);
       addTile("hours", "Hours watched", formatHours(totals.hours), totals.seriesHours > 0 ? `${formatHours(totals.seriesHours)} of series` : undefined);
@@ -289,7 +293,7 @@ export class StatsBasesView extends BasesView {
     }
 
     if (totals.averageRating !== null) {
-      addTile("average-rating", "Average rating", formatRating(totals.averageRating), `Your rating · ${formatCount(totals.rated)} rated`);
+      addTile("average-rating", "Average rating", formatRating(totals.averageRating), `${formatCount(totals.rated)} rated titles`);
     }
   }
 
@@ -367,7 +371,7 @@ export class StatsBasesView extends BasesView {
       return file ? [{ file, frontmatter: getFrontmatter(this.app, file) }] : [];
     });
 
-    renderNoteTiles(section, this.app, this.config, this.plugin.settings, notes, "poster");
+    renderNoteTiles(section, this.app, this.config, this.plugin.settings, notes, "poster", this.plugin.people, this.posters);
   }
 
   private createPanel(parent: HTMLElement, id: string, title: string, subtitle: string, wide = false): HTMLElement {
@@ -381,7 +385,7 @@ export class StatsBasesView extends BasesView {
 
   private renderHeatmap(parent: HTMLElement, heatmap: NonNullable<StatsModel["heatmap"]>): void {
     const { start, end, counts } = heatmap;
-    const panel = this.createPanel(parent, "activity", "Activity", `${heatmap.label} · watches per day`, true);
+    const panel = this.createPanel(parent, "activity", "Activity", `${heatmap.label} - watches per day`, true);
 
     if (counts.size === 0) {
       panel.createDiv({ cls: "stats-panel-empty", text: "No dated watches in this period." });
@@ -464,6 +468,14 @@ export class StatsBasesView extends BasesView {
       const rowEl = list.createDiv({ cls: "stats-bar-row" });
 
       rowEl.createDiv({ cls: "stats-bar-label", text: row.label });
+      const kind = row.filter?.kind;
+
+      if (kind === "cast" || kind === "director") {
+        rowEl.addEventListener("contextmenu", evt => this.plugin.people.menu(evt, {
+          name: row.label, director: kind === "director",
+        }));
+      }
+
       const track = rowEl.createDiv({ cls: "stats-bar-track" });
       const bar = track.createDiv({ cls: "stats-bar" });
 
@@ -513,7 +525,7 @@ export class StatsBasesView extends BasesView {
 
 const LABEL_GAP_PX = 6;
 
-function fitColumnLabels(chart: HTMLElement): void {
+function fitColumnLabels(chart: Element): void {
   const labels = Array.from(chart.querySelectorAll<HTMLElement>(".stats-column-label"));
 
   if (labels.length === 0 || chart.clientWidth === 0) return;

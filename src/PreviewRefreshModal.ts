@@ -1,4 +1,4 @@
-import { App, Modal, Setting } from "obsidian";
+import { App, Modal, Setting, setIcon } from "obsidian";
 import { NOTE_NAME_FIELD } from "./fields";
 import { POSTER_PROPERTY } from "./properties";
 import { PlannedChange, RefreshPlan, plannedChanges } from "./refreshPlan";
@@ -87,7 +87,7 @@ export class PreviewRefreshModal extends Modal {
     }
 
     details.createSpan({ text: describe(row.before) || "(empty)", cls: "preview-old-value" });
-    details.createSpan({ text: " → ", cls: "preview-arrow" });
+    setIcon(details.createSpan({ cls: "preview-arrow", attr: { "aria-label": "Changes to" } }), "arrow-right");
     details.createSpan({ text: after || "(removed)", cls: "preview-new-value" });
   }
 

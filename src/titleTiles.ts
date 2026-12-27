@@ -1,3 +1,8 @@
+import type { PosterImages } from "./posterCache";
+import type { People } from "./People";
+import { creditNames } from "./credits";
+import { Identity, titleIdentity } from "./titleId";
+import { cleanName } from "./castGraphModel";
 import { App, BasesOptions, BasesViewConfig, ButtonComponent, Keymap, TFile, setIcon } from "obsidian";
 import { WhoIsStreamingSettings } from "./settings";
 import { frontmatterEquals, frontmatterNotEquals, getFrontmatterString, getFrontmatterStringArray, getFrontmatterStringOrNumber } from "./frontmatterUtils";
@@ -15,6 +20,7 @@ export interface TitleTile {
   ratings: string[];
   detail?: string;
   posterUrl?: string | null;
+  identity?: Identity;
   watched: boolean;
   genres: string[];
   directors: string[];
@@ -30,17 +36,17 @@ export interface RenderedTile {
   button?: ButtonComponent;
 }
 
-export function renderTile(container: HTMLElement, tile: TitleTile, mode: TileMode): RenderedTile {
-  return mode === "cards" ? renderCard(container, tile) : renderPosterTile(container, tile);
+export function renderTile(container: HTMLElement, tile: TitleTile, mode: TileMode, people: People, posters?: PosterImages): RenderedTile {
+  return mode === "cards" ? renderCard(container, tile, people, posters) : renderPosterTile(container, tile, people, posters);
 }
 
-function renderCard(container: HTMLElement, tile: TitleTile): RenderedTile {
+function renderCard(container: HTMLElement, tile: TitleTile, people: People, posters?: PosterImages): RenderedTile {
   const card = container.createDiv({ cls: "movie-card" });
   const cardInner = card.createDiv({ cls: "movie-card-inner" });
 
   const posterDiv = cardInner.createDiv({ cls: "movie-card-poster" });
 
-  renderPosterImage(posterDiv, tile, false);
+  renderPosterImage(posterDiv, tile, false, people, posters);
   renderWatchedMark(posterDiv, tile);
 
   const detailsDiv = cardInner.createDiv({ cls: "movie-card-details" });
@@ -62,25 +68,28 @@ function renderCard(container: HTMLElement, tile: TitleTile): RenderedTile {
   if (tile.detail) metaParts.push(tile.detail);
 
   if (metaParts.length > 0) {
-    detailsDiv.createDiv({ cls: "movie-metadata", text: metaParts.join(" • ") });
+    detailsDiv.createDiv({ cls: "movie-metadata", text: metaParts.join(" - ") });
   }
 
   if (tile.genres.length > 0) {
     detailsDiv.createDiv({ cls: "movie-genres", text: tile.genres.join(", ") });
   }
 
-  const peopleSegments: { label: string; names: string }[] = [];
+  const peopleSegments: { label: string; names: string[]; director: boolean }[] = [];
 
-  if (tile.directors.length > 0) peopleSegments.push({ label: "Director:", names: tile.directors.join(", ") });
-  if (tile.cast.length > 0) peopleSegments.push({ label: "Cast:", names: tile.cast.join(", ") });
+  if (tile.directors.length > 0) peopleSegments.push({ label: "Director:", names: tile.directors, director: true });
+  if (tile.cast.length > 0) peopleSegments.push({ label: "Cast:", names: tile.cast, director: false });
 
   if (peopleSegments.length > 0) {
     const peopleDiv = detailsDiv.createDiv({ cls: "movie-people" });
 
     for (const [index, segment] of peopleSegments.entries()) {
-      if (index > 0) peopleDiv.appendText(" • ");
+      if (index > 0) peopleDiv.appendText(" - ");
       peopleDiv.createEl("strong", { text: segment.label });
-      peopleDiv.appendText(" " + segment.names);
+      segment.names.forEach((name, i) => {
+        peopleDiv.appendText(i ? ", " : " ");
+        people.button(peopleDiv, { name: cleanName(name), director: segment.director, title: tile.identity });
+      });
     }
   }
 
@@ -95,16 +104,12 @@ function renderCard(container: HTMLElement, tile: TitleTile): RenderedTile {
   return { el: card, button: renderAction(detailsDiv, tile, "movie-card-action") };
 }
 
-function renderPosterTile(container: HTMLElement, tile: TitleTile): RenderedTile {
+function renderPosterTile(container: HTMLElement, tile: TitleTile, people: People, posters?: PosterImages): RenderedTile {
   const posterItem = container.createDiv({ cls: "movie-poster-item" });
 
   const posterContainer = posterItem.createDiv({ cls: "poster-container" });
 
-  if (tile.posterUrl) {
-    posterContainer.setCssProps({ "--poster-bg": `url("${tile.posterUrl}")` });
-  }
-
-  renderPosterImage(posterContainer, tile, true);
+  renderPosterImage(posterContainer, tile, true, people, posters);
   renderWatchedMark(posterContainer, tile);
 
   const overlay = posterItem.createDiv({ cls: "poster-overlay" });
@@ -118,7 +123,7 @@ function renderPosterTile(container: HTMLElement, tile: TitleTile): RenderedTile
   if (tile.year) metaParts.push(tile.year);
   metaParts.push(...tile.ratings);
   if (tile.detail) metaParts.push(tile.detail);
-  if (metaParts.length > 0) metaDiv.setText(metaParts.join(" • "));
+  if (metaParts.length > 0) metaDiv.setText(metaParts.join(" - "));
 
   renderBadges(overlayContent.createDiv({ cls: "poster-overlay-badges" }), tile);
 
@@ -131,11 +136,23 @@ function renderPosterTile(container: HTMLElement, tile: TitleTile): RenderedTile
   return { el: posterItem, button: renderAction(overlayContent, tile, "poster-overlay-action") };
 }
 
-function renderPosterImage(container: HTMLElement, tile: TitleTile, isPoster: boolean): void {
+function renderPosterImage(container: HTMLElement, tile: TitleTile, isPoster: boolean, people: People, posters?: PosterImages): void {
   if (tile.posterUrl) {
     const img = container.createEl("img");
 
-    img.src = tile.posterUrl;
+    img.loading = "lazy";
+
+    if (posters) {
+      posters.show(people.plugin.providers.posters, img, tile.posterUrl, tile.identity, isPoster ? container : undefined);
+    } else if (!isPoster && tile.action) {
+      void people.plugin.tmdbApi.previewPoster(tile.posterUrl, 240).then(url => {
+        if (container.contains(img)) img.src = url;
+      });
+    } else {
+      img.src = tile.posterUrl;
+      if (isPoster) container.setCssProps({ "--poster-bg": "url(" + JSON.stringify(tile.posterUrl) + ")" });
+    }
+
     img.alt = tile.title;
     img.addClass(isPoster ? "poster-img-poster" : "poster-img-card");
   } else {
@@ -146,18 +163,18 @@ function renderPosterImage(container: HTMLElement, tile: TitleTile, isPoster: bo
   }
 }
 
-function renderWatchedMark(container: HTMLElement, tile: TitleTile): void {
+export function renderWatchedMark(container: HTMLElement, tile: TitleTile): void {
   if (!tile.watched) return;
-  setIcon(container.createDiv({ cls: "watched-checkbox-overlay" }), "check");
+  setIcon(container.createSpan({ cls: "watched-checkbox-overlay", attr: { role: "img", "aria-label": "Watched" } }), "check");
 }
 
-function renderBadges(container: HTMLElement, tile: TitleTile): void {
+export function renderBadges(container: HTMLElement, tile: TitleTile): void {
   const leaving = tile.leaving;
   const isLeaving = leaving !== undefined && (leaving.date !== undefined || leaving.from.length > 0);
 
   if (tile.services.length === 0 && !isLeaving) return;
 
-  const badgesWrapper = container.createDiv({ cls: "streaming-badges" });
+  const badgesWrapper = container.createSpan({ cls: "streaming-badges" });
 
   for (const service of tile.services) {
     badgesWrapper.createSpan({ cls: "streaming-badge", text: service });
@@ -227,6 +244,7 @@ export function buildNoteTile(app: App, settings: WhoIsStreamingSettings, file: 
 
   return {
     title: file.basename,
+    identity: titleIdentity(fm),
     year: getFrontmatterStringOrNumber(fm, YEAR_PROPERTY),
     type: getFrontmatterString(fm, TYPE_PROPERTY),
     runtime: getFrontmatterStringOrNumber(fm, "Runtime"),
@@ -242,8 +260,8 @@ export function buildNoteTile(app: App, settings: WhoIsStreamingSettings, file: 
     posterUrl: posterValue ? resolvePosterUrl(app, posterValue) : null,
     watched: isWatched(fm),
     genres: getFrontmatterStringArray(fm, "Genres") ?? [],
-    directors: getFrontmatterStringArray(fm, "Directors") ?? [],
-    cast: getFrontmatterStringArray(fm, "Cast") ?? [],
+    directors: creditNames(fm, true),
+    cast: creditNames(fm, false),
     services,
     leaving: {
       from: getFrontmatterStringArray(fm, LEAVING_FROM_PROPERTY) ?? [],
@@ -258,7 +276,7 @@ export interface TitleNote {
   frontmatter: Record<string, unknown>;
 }
 
-export function renderNoteTiles(parent: HTMLElement, app: App, config: BasesViewConfig, settings: WhoIsStreamingSettings, notes: TitleNote[], defaultMode: TileMode): void {
+export function renderNoteTiles(parent: HTMLElement, app: App, config: BasesViewConfig, settings: WhoIsStreamingSettings, notes: TitleNote[], defaultMode: TileMode, people: People, posters: PosterImages): void {
   const mode = readTileMode(config, defaultMode);
   const container = parent.createDiv({ cls: `who-is-streaming-results ${mode}-view` });
 
@@ -267,13 +285,12 @@ export function renderNoteTiles(parent: HTMLElement, app: App, config: BasesView
   }
 
   for (const { file, frontmatter } of notes) {
-    const { el } = renderTile(container, buildNoteTile(app, settings, file, frontmatter), mode);
+    const tile = buildNoteTile(app, settings, file, frontmatter);
+    const { el } = renderTile(container, tile, mode, people, posters);
 
     el.addEventListener("click", (evt) => {
       if (evt.defaultPrevented) return;
-      const target = evt.target as Element;
-
-      if (target?.closest && target.closest("a")) return;
+      if (evt.composedPath().some((node) => "localName" in node && node.localName === "a")) return;
       void app.workspace.openLinkText(file.path, "", Keymap.isModEvent(evt));
     });
 

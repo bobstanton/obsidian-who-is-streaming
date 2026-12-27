@@ -1,10 +1,11 @@
-import { Show } from "streaming-availability";
+import { fromShow, type Title } from "./catalog";
 import StreamingAvailabilityApiService from "./StreamingAvailabilityApiService";
 import { toDayString } from "./watchHistory";
 import { DiscoverParams, TOP_LIST_SERVICE_IDS } from "./discoverOptions";
 
 export interface DiscoverItem {
-  show: Show;
+  date?: string;
+  title: Title;
   detail: string;
 }
 
@@ -34,10 +35,10 @@ export async function fetchDiscoverResults(source: DiscoverSource, params: Disco
     const service = params.service || TOP_LIST_SERVICE_IDS[0];
     const shows = await api.getTopShows(service, params.showType);
 
-    items = (shows ?? []).map((show, index) => ({ show, detail: `#${index + 1}` }));
+    items = (shows ?? []).map((show, index) => ({ title:fromShow(show), detail: `#${index + 1}` }));
 
     if (items.length === 0) {
-      message = "No top list came back. Only Netflix, Prime Video, Disney+, Apple TV and Max publish one.";
+      message = "No top titles found for this service.";
     }
   } else if (params.list === "browse") {
     const { ids, unknown } = resolveGenres(params.genres, await source.getGenres());
@@ -60,7 +61,7 @@ export async function fetchDiscoverResults(source: DiscoverSource, params: Disco
       cursor,
     });
 
-    items = (page?.shows ?? []).map((show) => ({ show, detail: "" }));
+    items = (page?.shows ?? []).map((show) => ({ title:fromShow(show), detail: "" }));
     nextCursor = page?.hasMore ? page.nextCursor : undefined;
   } else {
     const list = params.list;
@@ -73,16 +74,16 @@ export async function fetchDiscoverResults(source: DiscoverSource, params: Disco
     items = (lookup?.items ?? []).map((item) => {
       const day = item.timestamp !== undefined ? toDayString(new Date(item.timestamp * 1000)) : undefined;
       const detail = list === "new"
-        ? `New on ${item.serviceName}${day ? ` · ${day}` : ""}`
+        ? `New on ${item.serviceName}${day ? ` - ${day}` : ""}`
         : list === "upcoming"
-          ? `Coming to ${item.serviceName} · ${day ?? "soon"}`
-          : `Leaving ${item.serviceName} · ${day ?? "soon"}`;
+          ? `Coming to ${item.serviceName} - ${day ?? "soon"}`
+          : `Leaving ${item.serviceName} - ${day ?? "soon"}`;
 
-      return { show: item.show, detail };
+      return { title:fromShow(item.show), detail };
     });
 
     if (items.length === 0 && list === "upcoming") {
-      message = "Nothing announced. Only Apple TV, Disney+, Max, Netflix and Prime Video publish what's coming.";
+      message = "No upcoming titles found.";
     }
   }
 

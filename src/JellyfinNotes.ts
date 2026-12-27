@@ -1,3 +1,4 @@
+import { sourceFor } from "./providerSettings";
 import { App, Notice, TFile } from "obsidian";
 import { BulkProgressModal } from "./BulkProgressModal";
 import { confirmAction } from "./confirmAction";
@@ -6,7 +7,7 @@ import { defaultErrorMessage, runBulkOperation } from "./bulk";
 import { isRecord } from "./frontmatterUtils";
 import type WhoIsStreamingPlugin from "./main";
 import { ensureFolder, readTitleId } from "./notes";
-import { OK, failed } from "./outcome";
+import { failed, warned } from "./outcome";
 import { TMDB_ID_PROPERTY, TYPE_PROPERTY } from "./properties";
 import { WhoIsStreamingSettings } from "./settings";
 import { buildJellyfinFields } from "./refreshFields";
@@ -38,12 +39,15 @@ export interface LibrarySyncPlan {
 }
 
 export function applyJellyfin(frontmatter: Record<string, unknown>, settings: WhoIsStreamingSettings, availability: JellyfinAvailability[]): void {
+  if (!availability.length) return;
+
   for (const field of buildJellyfinFields(settings, availability)) {
     frontmatter[field.name] = field.value;
   }
 
   applyJellyfinWatchHistory(frontmatter, availability, settings);
-  applyJellyfinRuntime(frontmatter, availability, settings);
+  if (sourceFor(settings, frontmatter.Type === "series" ? "series" : "movie", "Runtime") === "jellyfin")
+    applyJellyfinRuntime(frontmatter, availability, { fieldSources: { ...settings.fieldSources, Runtime: "jellyfin" } });
 }
 
 export function planLibrarySync(vaultTitles: VaultTitle[], libraries: JellyfinLibrary[], settings: WhoIsStreamingSettings): LibrarySyncPlan {
@@ -113,12 +117,15 @@ export class JellyfinNotes {
     return this.plugin.getJellyfinInstances().length > 0;
   }
 
-  async refresh(file: TFile, id: TitleId): Promise<void> {
-    const availability = await this.plugin.jellyfinApiService.checkAvailability(this.plugin.getJellyfinInstances(), id.tmdbId, id.type);
+  async refresh(file: TFile, id: TitleId) {
+    const { availability, warning } = await this.plugin.jellyfinApiService.checkAvailability(this.plugin.getJellyfinInstances(), id.tmdbId, id.type);
 
+    if (!availability.length && warning) return failed(warning);
     await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
       if (isRecord(frontmatter)) applyJellyfin(frontmatter, this.plugin.settings, availability);
     });
+
+    return warned(warning);
   }
 
   async refreshActiveNote(): Promise<void> {
@@ -142,8 +149,7 @@ export class JellyfinNotes {
     }
 
     try {
-      await this.refresh(file, id);
-      reporter.done(OK);
+      reporter.done(await this.refresh(file, id));
     } catch (error: unknown) {
       reporter.fail(error);
     }
@@ -165,16 +171,15 @@ export class JellyfinNotes {
       const id = readTitleId(this.app, file);
 
       if (!id) return failed("No TMDB ID or type");
-      await this.refresh(file, id);
 
-      return OK;
+      return this.refresh(file, id);
     });
   }
 
   async syncLibrary(): Promise<void> {
     if (!this.requireServers()) return;
 
-    new Notice("Reading the Jellyfin library…");
+    new Notice("Reading the library...");
     const libraries = await this.readLibraries();
 
     if (libraries.length === 0) return;
@@ -182,7 +187,7 @@ export class JellyfinNotes {
     const plan = planLibrarySync(getVaultTitles(this.app), libraries, this.plugin.settings);
 
     if (plan.creates.length === 0 && plan.updates.length === 0) {
-      new Notice("Your vault is already in sync with Jellyfin");
+      new Notice("Library is up to date.");
 
       return;
     }
@@ -209,7 +214,7 @@ export class JellyfinNotes {
 
     for (const create of plan.creates) {
       if (progress.isCancelled()) {
-        new Notice("⚠️ Jellyfin: sync library cancelled");
+        new Notice("Library sync canceled.");
         break;
       }
 
@@ -262,9 +267,7 @@ export class JellyfinNotes {
     const movies = plan.creates.filter((create) => create.item.type === "movie").length;
     const confirmed = await confirmAction(this.app, "Jellyfin library sync", [
       `${total.toLocaleString()} titles in Jellyfin have no note yet (${movies.toLocaleString()} movies, ${(total - movies).toLocaleString()} series). A note will be created for each in ${folder ? `"${folder}"` : "the vault root"}.`,
-      this.plugin.tmdbNotes.isConfigured()
-        ? "Fields whose source is TMDB are filled from TMDB. The Streaming Availability API is not used."
-        : "New notes will hold the title, year and Jellyfin status only. Set a TMDB API key to add posters and details, or refresh the notes afterwards.",
+      "New notes use the selected metadata and artwork providers.",
       plan.updates.length > 0
         ? `${plan.updates.length.toLocaleString()} existing notes will also be updated with their Jellyfin availability and watch dates.`
         : "Existing notes are already up to date.",
@@ -283,11 +286,12 @@ export class JellyfinNotes {
   }
 
   private async createNote({ item, availability }: NoteToCreate, folder: string): Promise<void> {
-    const tmdb = this.plugin.tmdbNotes;
-    const details = tmdb.isConfigured() ? await tmdb.prepare(item.type, item.tmdbId, {}) : undefined;
+    const current = { Type: item.type, tmdb_id: item.tmdbId, tvdb_id: item.tvdbId };
+    const details = await this.plugin.providers.prepare(item.type, item.tmdbId, current).catch(() => undefined);
 
     await createTitleNote(this.app, this.plugin.settings, {
       title: item.name,
+      kind: "jellyfin",
       type: item.type,
       year: item.year,
       folder,
@@ -295,6 +299,7 @@ export class JellyfinNotes {
       write: [(frontmatter) => {
         frontmatter[TMDB_ID_PROPERTY] = item.tmdbId;
         frontmatter[TYPE_PROPERTY] = item.type;
+        if (item.tvdbId) frontmatter.tvdb_id = item.tvdbId;
         applyJellyfin(frontmatter, this.plugin.settings, availability);
         details?.write(frontmatter);
       }],

@@ -1,3 +1,4 @@
+import { numericId } from "./titleId";
 import { unzipSync } from "fflate";
 import { parseCsvRecords } from "./csv";
 import { parseDay } from "./watchHistory";
@@ -31,13 +32,15 @@ export interface LetterboxdLibrary {
 }
 
 export async function readLetterboxdFiles(files: File[]): Promise<LetterboxdLibrary> {
-  const films = new Map<string, LetterboxdFilm>();
+  const films = new Map<string, LetterboxdFilm[]>();
+  const byId = new Map<number, LetterboxdFilm>();
+  const byUri = new Map<string, LetterboxdFilm>();
   const filesRead: string[] = [];
   const filesSkipped: string[] = [];
   const decoder = new TextDecoder("utf-8");
 
   const readCsv = (name: string, text: string) => {
-    if (addCsv(films, name, text)) filesRead.push(name);
+    if (addCsv(films, byId, byUri, name, text)) filesRead.push(name);
     else filesSkipped.push(name);
   };
 
@@ -55,10 +58,16 @@ export async function readLetterboxdFiles(files: File[]): Promise<LetterboxdLibr
     }
   }
 
-  return { films: [...films.values()], filesRead, filesSkipped };
+  return { films: [...films.values()].flat(), filesRead, filesSkipped };
 }
 
-function addCsv(films: Map<string, LetterboxdFilm>, fileName: string, text: string): boolean {
+export function compatibleFilm(film: Pick<LetterboxdFilm, "tmdbId" | "uri">, tmdbId?: number, uri?: string) {
+  if (film.tmdbId && tmdbId) return film.tmdbId === tmdbId;
+
+  return !film.uri || !uri || film.uri === uri;
+}
+
+function addCsv(films: Map<string, LetterboxdFilm[]>, byId: Map<number, LetterboxdFilm>, byUri: Map<string, LetterboxdFilm>, fileName: string, text: string): boolean {
   const { headers, records } = parseCsvRecords(text);
   const kind = identifyFile(fileName, headers);
 
@@ -72,20 +81,30 @@ function addCsv(films: Map<string, LetterboxdFilm>, fileName: string, text: stri
     const yearValue = Number.parseInt(record["year"] ?? "", 10);
     const year = Number.isFinite(yearValue) ? yearValue : undefined;
     const key = filmKey(name, year);
-    let film = films.get(key);
+    const tmdbId = numericId(record["tmdbid"]);
+    const uri = kind === "diary" ? undefined : record["letterboxduri"];
+    const group = films.get(key) ?? [];
+    const candidates = group.filter(item => compatibleFilm(item, tmdbId, uri));
+    const uriMatch = uri && byUri.get(uri);
+    let film = (tmdbId ? byId.get(tmdbId) : undefined)
+      ?? (uriMatch && compatibleFilm(uriMatch, tmdbId, uri) ? uriMatch : undefined)
+      ?? (candidates.length === 1 ? candidates[0] : undefined);
 
     if (!film) {
       film = { name, year, watchDates: new Set(), watched: false, onWatchlist: false, liked: false, tags: new Set(), reviews: [] };
-      films.set(key, film);
+      group.push(film);
+      films.set(key, group);
     }
 
-    const tmdbId = Number.parseInt(record["tmdbid"] ?? "", 10);
+    if (tmdbId) {
+      film.tmdbId = tmdbId;
+      byId.set(tmdbId, film);
+    }
 
-    if (Number.isFinite(tmdbId)) film.tmdbId = tmdbId;
-
-    const uri = record["letterboxduri"];
-
-    if (uri && kind !== "diary") film.uri = uri;
+    if (uri) {
+      film.uri = uri;
+      byUri.set(uri, film);
+    }
 
     for (const value of (record["tags"] ?? "").split(",")) {
       const tag = toObsidianTag(value);

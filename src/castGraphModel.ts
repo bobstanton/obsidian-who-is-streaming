@@ -155,3 +155,74 @@ export function cleanName(raw: string): string {
 
   return parts[parts.length - 1].trim();
 }
+
+export interface FocusOptions {
+  depth: number;
+  includeCast: boolean;
+  includeDirectors: boolean;
+  expanded: boolean;
+}
+
+export function focusGraph(credits: (name: string) => GraphTitle[], name: string, options: FocusOptions) {
+  const key = (value: string) => cleanName(value).toLowerCase();
+  const root = key(name);
+  const people = new Set([root]);
+  const movies = new Map<string, GraphTitle>();
+  const allowed = (value: string, enabled: boolean) => enabled || key(value) === root;
+  const filterTitle = (title: GraphTitle) => ({
+    ...title,
+    cast: title.cast.filter(n => allowed(n, options.includeCast)),
+    directors: title.directors.filter(n => allowed(n, options.includeDirectors)),
+  });
+  let truncated = false;
+
+  function rank<T>(scores: Map<T, number>, limit: number, label: (value: T) => string) {
+    const ranked = [...scores].sort(([a, x], [b, y]) => y - x || label(a).localeCompare(label(b)));
+
+    if (!options.expanded && ranked.length > limit) truncated = true;
+
+    return ranked.slice(0, options.expanded ? ranked.length : limit).map(([value]) => value);
+  }
+
+  let frontier = [root];
+
+  for (let depth = 1; depth <= options.depth; depth += 2) {
+    const titles = new Map<GraphTitle, number>();
+
+    for (const person of frontier) {
+      for (const title of credits(person)) {
+        if (movies.has(title.id)) continue;
+        const credited = person === root
+          || (options.includeCast && title.cast.some(n => key(n) === person))
+          || (options.includeDirectors && title.directors.some(n => key(n) === person));
+
+        if (credited) titles.set(title, (titles.get(title) ?? 0) + 1);
+      }
+    }
+
+    const collaborators = new Map<string, number>();
+
+    for (const title of rank(titles, 20, t => t.label)) {
+      const filtered = filterTitle(title);
+
+      movies.set(title.id, filtered);
+      if (depth === options.depth) continue;
+
+      for (const person of new Set([...filtered.cast, ...filtered.directors].map(key))) {
+        if (!people.has(person)) collaborators.set(person, (collaborators.get(person) ?? 0) + 1);
+      }
+    }
+
+    frontier = rank(collaborators, 15, person => person);
+    frontier.forEach(person => people.add(person));
+  }
+
+  const selected = [...movies.values()].map(title => ({
+    ...title,
+    cast: title.cast.filter(n => people.has(key(n))),
+    directors: title.directors.filter(n => people.has(key(n))),
+  }));
+  const graph = buildCastGraph(selected, { minTitles: 1, includeDirectors: true, showUnconnected: false });
+
+  return { ...graph, truncated, root: "p:" + root, signature: graph.signature + JSON.stringify([root, options, truncated]) };
+}

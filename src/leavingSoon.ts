@@ -6,6 +6,7 @@ import { WhoIsStreamingSettings } from "./settings";
 import { toDayString } from "./watchHistory";
 import { LEAVING_FROM_PROPERTY, LEAVING_PROPERTY } from "./properties";
 import { getVaultTitles } from "./vaultTitles";
+import { eligibleOffers } from "./refreshFields";
 import { noteKey, showKey } from "./titleId";
 
 export interface LeavingTitle {
@@ -21,9 +22,7 @@ export interface LeavingSummary {
 }
 
 export function applyLeavingFromShow(frontmatter: Record<string, unknown>, settings: WhoIsStreamingSettings, show: Show): void {
-  const options = (show.streamingOptions?.[settings.country] ?? []).filter((option) =>
-    !option.addon?.id?.startsWith("tvs.sbd") && (option.type === "subscription" || option.type === "addon")
-  );
+  const options = eligibleOffers(settings, show).filter(option => option.type === "subscription" || option.type === "addon");
 
   const services: string[] = [];
   let earliest: string | undefined;
