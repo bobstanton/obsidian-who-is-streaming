@@ -425,13 +425,14 @@ export class WhoIsStreamingSettingsTab extends PluginSettingTab {
             "Automatic uses TMDB first, then Wikipedia. Wikipedia requires Wikidata.",
           ),
           choices("Photographs", "photoSource", people),
+          this.dropdown("Portrait shape", "portraitShape", { circle: "Circle", rounded: "Rounded square", square: "Square" }),
           this.dropdown("Portrait storage", "portraitMode", storage),
           ...(this.plugin.settings.portraitMode === "local"
             ? [{ name: "Portrait folder", render: (setting: Setting) => this.pathSetting(setting, "portraitFolder") }]
             : []),
           toggle("Show character names", "showCharacters"),
           toggle("Show collection", "showCollection"),
-          this.dropdown("Show other titles", "otherTitles", { auto: "Automatic", manual: "Manual", off: "Off" }),
+          this.dropdown("Show filmography", "filmography", { auto: "Automatic", manual: "Manual", off: "Off" }),
           toggle("Show birth and death dates", "showDates"),
           toggle("Show birthplace", "showBirthplace"),
           toggle("Show awards", "showAwards", "Requires Wikidata."),
@@ -553,6 +554,7 @@ export class WhoIsStreamingSettingsTab extends PluginSettingTab {
       Object.assign(this.plugin.settings, { [key]: value });
     }
 
+    if (key === "portraitShape") this.plugin.people.updatePortraitShape();
     const reload = ["country", "availability", "apiKey", "tmdbApiKey"].includes(key);
 
     if (reload) {
@@ -561,6 +563,10 @@ export class WhoIsStreamingSettingsTab extends PluginSettingTab {
       if (key === "tmdbApiKey") this.plugin.tmdbApi.clearCache();
       this.countriesRequested = true;
       this.reloadCountries();
+    }
+
+    if (["photoSource", "imageFallback", "tmdbApiKey", "tvmaze", "portraitMode", "portraitFolder"].includes(key)) {
+      for (const refresh of this.plugin.people.graphPhotoListeners) refresh();
     }
 
     await this.plugin.saveSettings();

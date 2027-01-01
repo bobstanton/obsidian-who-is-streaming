@@ -55,6 +55,9 @@ export class PeopleData {
       );
     }
   }
+  canLoadPhotos(id: Identity) {
+    return this.sources("photoSource").some(source => source === "tmdb" ? !!id.tmdbId : id.type === "series");
+  }
   async photos(id: Identity, people: Person[], draw: (person: Person, match: PersonMatch) => void) {
     const missing = new Set(people);
 
@@ -190,7 +193,7 @@ export class PeopleData {
 
     return { matches: candidates, confirmed: false, failed };
   }
-  async otherTitles(match: PersonMatch, tmdbId?: number, characters = this.settings.showCharacters) {
+  async filmography(match: PersonMatch, tmdbId?: number, characters = this.settings.showCharacters) {
     if (tmdbId && enabled(this.settings, "tmdb")) return actorTitles(this.plugin, tmdbId, characters);
     if (!match.maze || !this.settings.tvmaze) return [];
     const cast = await this.data.tv("/people/" + match.id + "/castcredits?embed[]=show&embed[]=character");

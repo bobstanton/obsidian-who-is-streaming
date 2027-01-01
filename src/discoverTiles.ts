@@ -1,3 +1,6 @@
+import type { OpenPerson } from "./People";
+import type { PeopleOptions } from "./peopleOptions";
+import { creditNames } from "./credits";
 import type { PosterImages } from "./posterCache";
 import { resolvePosterUrl } from "./posterUtils";
 import { getFrontmatterString } from "./frontmatterUtils";
@@ -9,7 +12,7 @@ import type Plugin from "./main";
 import type { DiscoverItem } from "./discoverQuery";
 import { string } from "./catalog";
 import { eligibleOffers } from "./refreshFields";
-import { renderTile, type TileMode, type TitleTile } from "./titleTiles";
+import { renderCardCredits, renderTile, type TileMode, type TitleTile } from "./titleTiles";
 
 function getServiceNames(plugin: Plugin, show: Show): string[] {
   const enabled = Object.values(plugin.settings.streamingServicesToSync);
@@ -49,7 +52,31 @@ function buildTile(plugin: Plugin, item: DiscoverItem, inVault: boolean, watched
   };
 }
 
-export function renderDiscoverItem(plugin: Plugin, grid: HTMLElement, item: DiscoverItem, mode: TileMode, note?: { file: TFile; watched: boolean; frontmatter: Record<string, unknown>; posters: PosterImages }, onAdded?: (file: TFile) => void): void {
+export class CardCredits {
+  private pending = new WeakMap<Element, () => void>();
+  private observer = new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      this.observer.unobserve(target);
+      if (target.isConnected) this.pending.get(target)?.();
+      this.pending.delete(target);
+    }
+  });
+
+  constructor(readonly open?: OpenPerson, readonly options?: PeopleOptions) {}
+
+  watch(card: HTMLElement, load: () => void) {
+    this.pending.set(card, load);
+    this.observer.observe(card);
+  }
+
+  clear() {
+    this.observer.disconnect();
+    this.pending = new WeakMap();
+  }
+}
+
+export function renderDiscoverItem(plugin: Plugin, grid: HTMLElement, item: DiscoverItem, mode: TileMode, people: CardCredits, note?: { file: TFile; watched: boolean; frontmatter: Record<string, unknown>; posters: PosterImages }, onAdded?: (file: TFile) => void): void {
   const tile = buildTile(plugin, item, note !== undefined, note?.watched === true);
   const saved = note && getFrontmatterString(note.frontmatter, POSTER_PROPERTY);
 
@@ -58,7 +85,28 @@ export function renderDiscoverItem(plugin: Plugin, grid: HTMLElement, item: Disc
     tile.identity = titleIdentity(note.frontmatter);
   }
 
-  const { el, button } = renderTile(grid, tile, mode, plugin.people, saved ? note?.posters : undefined);
+  const { options, open } = people;
+  const showCast = options?.cast ?? true;
+  const showDirectors = options?.directors ?? true;
+
+  tile.openPerson = open;
+  tile.peopleOptions = options;
+  if (note && !tile.cast.length) tile.cast = creditNames(note.frontmatter, false);
+  if (note && !tile.directors.length) tile.directors = creditNames(note.frontmatter, true);
+  if (!showCast) tile.cast = [];
+  if (!showDirectors) tile.directors = [];
+  const { el, button, credits } = renderTile(grid, tile, mode, plugin.people, saved ? note?.posters : undefined);
+
+  if (credits && (showCast || showDirectors) && !tile.cast.length && !tile.directors.length && (item.title.source === "tmdb" || item.title.source === "tvmaze")) {
+    people.watch(el, () => {
+      void plugin.providers.cardCredits(item.title).then(details => {
+        if (!details || !credits.isConnected) return;
+        if (showCast) tile.cast = creditNames(details.fields, false);
+        if (showDirectors) tile.directors = creditNames(details.fields, true);
+        renderCardCredits(credits, tile, plugin.people);
+      }).catch(() => undefined);
+    });
+  }
 
   if (note) {
     el.addEventListener("click", (evt) => {

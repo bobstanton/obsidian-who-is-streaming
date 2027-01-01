@@ -1,5 +1,6 @@
+import { TileBasesView } from "./TileBasesView";
 import { PosterImages } from "./posterCache";
-import { BasesAllOptions, BasesEntry, BasesView, BasesViewConfig, QueryController, TFile } from "obsidian";
+import { BasesAllOptions, BasesEntry, BasesViewConfig, QueryController, TFile } from "obsidian";
 import WhoIsStreamingPlugin from "./main";
 import { getTileViewOptions, renderNoteTiles } from "./titleTiles";
 import { isTitleNote } from "./frontmatterUtils";
@@ -7,16 +8,14 @@ import { titleIdentity } from "./titleId";
 
 export const TitlesViewType = "movies";
 
-export class TitlesBasesView extends BasesView {
+export class TitlesBasesView extends TileBasesView {
   type = TitlesViewType;
-  scrollEl: HTMLElement;
   containerEl: HTMLElement;
   plugin: WhoIsStreamingPlugin;
   private posters = new PosterImages();
 
   constructor(controller: QueryController, scrollEl: HTMLElement, plugin: WhoIsStreamingPlugin) {
-    super(controller);
-    this.scrollEl = scrollEl;
+    super(controller, scrollEl);
     this.plugin = plugin;
     this.containerEl = scrollEl.createDiv({ cls: "who-is-streaming-bases-view" });
     this.plugin.registerTitlesView(this);
@@ -84,6 +83,7 @@ export class TitlesBasesView extends BasesView {
     const notes = filteredEntries.map((entry) => ({ file: entry.file, frontmatter: this.getFrontmatter(entry) }));
 
     renderNoteTiles(this.containerEl, this.app, this.config, this.plugin.settings, notes, "cards", this.plugin.people, this.posters);
+    this.restoreScroll();
   }
 
   static getViewOptions(this: void, config: BasesViewConfig): BasesAllOptions[] {

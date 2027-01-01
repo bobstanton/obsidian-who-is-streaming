@@ -1,8 +1,9 @@
+import { TileBasesView } from "./TileBasesView";
 import { PosterImages } from "./posterCache";
-import { renderDiscoverItem } from "./discoverTiles";
+import { CardCredits, renderDiscoverItem } from "./discoverTiles";
 import { discoverTmdb } from "./tmdbDiscover";
 import { preferred } from "./providerSettings";
-import { BasesAllOptions, BasesView, BasesViewConfig, ButtonComponent, QueryController } from "obsidian";
+import { BasesAllOptions, BasesViewConfig, ButtonComponent, QueryController } from "obsidian";
 
 import WhoIsStreamingPlugin from "./main";
 import { WhoIsStreamingSettings } from "./settings";
@@ -16,7 +17,7 @@ export const DiscoverViewType = "discover";
 
 const OPTION_SETTLE_MS = 800;
 
-export class DiscoverBasesView extends BasesView {
+export class DiscoverBasesView extends TileBasesView {
   type = DiscoverViewType;
   containerEl: HTMLElement;
   plugin: WhoIsStreamingPlugin;
@@ -31,16 +32,18 @@ export class DiscoverBasesView extends BasesView {
   private settleTimer: number | null = null;
 
   constructor(controller: QueryController, scrollEl: HTMLElement, plugin: WhoIsStreamingPlugin) {
-    super(controller);
+    super(controller, scrollEl);
     this.plugin = plugin;
     this.containerEl = scrollEl.createDiv({ cls: "who-is-streaming-discover" });
     this.plugin.discoverViews.add(this);
     void this.plugin.providers.getGenres();
   }
 
+  private credits = new CardCredits();
   private posters = new PosterImages();
 
   onunload(): void {
+    this.credits.clear();
     this.posters.clear();
     this.plugin.discoverViews.delete(this);
     this.clearSettleTimer();
@@ -140,6 +143,7 @@ export class DiscoverBasesView extends BasesView {
     const el = this.containerEl;
 
     this.posters.clear();
+    this.credits.clear();
     el.empty();
 
     if (this.warning) el.createDiv({ cls: "discover-warning", text: this.warning });
@@ -173,8 +177,10 @@ export class DiscoverBasesView extends BasesView {
     for (const item of visible) {
       const note = existing(item.title);
 
-      renderDiscoverItem(this.plugin, grid, item, mode, note && { file: note.file, watched: isWatched(note.frontmatter), frontmatter: note.frontmatter, posters: this.posters });
+      renderDiscoverItem(this.plugin, grid, item, mode, this.credits, note && { file: note.file, watched: isWatched(note.frontmatter), frontmatter: note.frontmatter, posters: this.posters });
     }
+
+    if (visible.length) this.restoreScroll();
 
     if (this.loading) {
       el.createDiv({ cls: "discover-status", text: "Loading..." });

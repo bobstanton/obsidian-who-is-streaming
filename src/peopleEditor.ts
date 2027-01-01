@@ -1,7 +1,10 @@
+import { optionHint } from "./blockError";
 import { autocompletion, insertCompletionText, pickedCompletion, startCompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { EditorState, StateField, type Line, type Range, type Text } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
-import { parseYaml } from "obsidian";
+import { editorInfoField, parseYaml } from "obsidian";
+import { MOVIE_BLOCK, isMovieKey, movieKeys, movieValues, parseMovieOptions } from "./movieOptions";
+import { getVaultTitles } from "./vaultTitles";
 import { isRecord } from "./frontmatterUtils";
 import { PEOPLE_BLOCK, isPeopleKey, peopleKeys, peopleValues, setPeopleOption } from "./peopleOptions";
 
@@ -12,6 +15,7 @@ interface Marker {
 }
 
 interface OptionLine {
+  movie: boolean;
   start: number;
   key: string;
   colon: number;
@@ -32,7 +36,7 @@ function scan(doc: Text, markers: Map<number, Marker>, first: number, last: numb
   }
 }
 
-function readLine(line: Line, prefix: string, keys: Set<string>): OptionLine {
+function readLine(line: Line, prefix: string, keys: Set<string>, movie: boolean): OptionLine {
   const body = line.text.slice(prefix.length);
   const start = line.from + prefix.length + body.length - body.trimStart().length;
   const text = body.trimStart();
@@ -45,7 +49,7 @@ function readLine(line: Line, prefix: string, keys: Set<string>): OptionLine {
   const tail = delimiter < 0 ? "" : content.slice(delimiter + 1);
   const valueStart = colon + 1 + tail.length - tail.trimStart().length;
 
-  return { start, key, colon, valueStart, value: tail.trim(), comment, keys };
+  return { movie, start, key, colon, valueStart, value: tail.trim(), comment, keys };
 }
 
 function mark(marks: Range<Decoration>[], from: number, to: number, kind: string, error?: string, incomplete = false) {
@@ -57,30 +61,53 @@ function mark(marks: Range<Decoration>[], from: number, to: number, kind: string
   marks.push(Decoration.mark(style).range(from, to));
 }
 
+function optionValues({ movie, key }: OptionLine) {
+  if (movie) return isMovieKey(key) && key !== "note" ? movieValues(key) : undefined;
+
+  return isPeopleKey(key) ? peopleValues(key) : undefined;
+}
+
 function highlight(row: OptionLine, line: Line, marks: Range<Decoration>[]) {
   const { start, key, colon, valueStart, value, comment, keys } = row;
 
   mark(marks, comment, line.to, "comment");
   if (!key && colon < 0) return;
 
-  if (colon < 0 && (key === "text" || key === "headshots")) {
+  if (!row.movie && colon < 0 && (key === "text" || key === "headshots")) {
     mark(marks, start, start + key.length, "mode");
 
     return;
   }
 
-  const known = isPeopleKey(key);
+  const known = row.movie ? isMovieKey(key) : isPeopleKey(key);
   const error = !known ? "Unknown option." : keys.has(key) ? "Duplicate option." : colon < 0 ? "Add a colon and a value." : undefined;
 
-  const typingKey = colon < 0 && Object.keys(peopleKeys).some(label => label.startsWith(key));
+  const typingKey = colon < 0 && Object.keys(row.movie ? movieKeys : peopleKeys).some(label => label.startsWith(key));
 
   mark(marks, start, start + Math.max(1, key.length), "key", error, typingKey);
   if (colon < 0) return;
-  keys.add(key);
+  if (!row.movie || key !== "note") keys.add(key);
   if (!known) return;
-  const choices = peopleValues(key);
-  const labels = choices.map(choice => choice.label);
-  const expected = "Use " + labels.slice(0, -1).join(", ") + " or " + labels[labels.length - 1] + ".";
+
+  if (row.movie && key === "note") {
+    let problem: string | undefined;
+
+    try {
+      parseMovieOptions(line.text.slice(start - line.from));
+    } catch {
+      problem = "Use note: [[Title]].";
+    }
+
+    if (value) mark(marks, valueStart, valueStart + value.length, "mode", problem, true);
+    else mark(marks, colon, colon + 1, "error", problem, true);
+
+    return;
+  }
+
+  const choices = optionValues(row);
+
+  if (!choices) return;
+  const expected = "Use " + optionHint(choices) + ".";
 
   if (!value) {
     mark(marks, colon, colon + 1, "error", expected, true);
@@ -91,16 +118,16 @@ function highlight(row: OptionLine, line: Line, marks: Range<Decoration>[]) {
   let parsed: unknown;
 
   try {
-    parsed = choices.find(choice => choice.label === value)?.value ?? parseYaml(value);
+    parsed = choices.find(choice => choice.label === value)?.value ?? (row.movie ? undefined : parseYaml(value));
   } catch {
     parsed = undefined;
   }
 
-  const valid = valueStart > colon + 1 && setPeopleOption({}, key, parsed);
+  const valid = valueStart > colon + 1 && (row.movie ? parsed !== undefined : isPeopleKey(key) && setPeopleOption({}, key, parsed));
 
   mark(marks, valueStart, valueStart + value.length, typeof parsed === "boolean" ? "boolean" : "mode",
     valid ? undefined : valueStart === colon + 1 ? "Add a space after the colon." : expected,
-    labels.some(label => label.startsWith(value) && label !== value));
+    choices.some(({ label }) => label.startsWith(value) && label !== value));
 }
 
 function indexBlocks(doc: Text, markers: Map<number, Marker>) {
@@ -110,14 +137,17 @@ function indexBlocks(doc: Text, markers: Map<number, Marker>) {
   let first = 0;
 
   function addBlock(last: number) {
-    if (!open || open.info.split(/\s+/, 1)[0] !== PEOPLE_BLOCK) return;
+    if (!open) return;
+    const language = open.info.split(/\s+/, 1)[0];
+
+    if (language !== PEOPLE_BLOCK && language !== MOVIE_BLOCK) return;
     const keys = new Set<string>();
 
     for (let number = first; number <= last; number++) {
       const line = doc.line(number);
 
       if (!line.text.startsWith(open.prefix)) break;
-      const row = readLine(line, open.prefix, keys);
+      const row = readLine(line, open.prefix, keys, language === MOVIE_BLOCK);
 
       lines.set(number, row);
       highlight(row, line, marks);
@@ -187,31 +217,54 @@ export const peopleBlocks = StateField.define<ReturnType<typeof indexBlocks>>({
   }),
 });
 
-export function completePeople({ state, pos }: CompletionContext): CompletionResult | null {
+export function completePeople({ state, pos, explicit }: CompletionContext): CompletionResult | null {
   const row = state.field(peopleBlocks, false)?.lines.get(state.doc.lineAt(pos).number);
 
   if (!row || pos < row.start || pos >= row.comment) return null;
   const { start, key, colon, valueStart, value, keys } = row;
 
   if (colon >= 0 && pos > colon) {
-    if (!isPeopleKey(key) || pos < valueStart || pos > valueStart + value.length) return null;
+    if (pos < valueStart || pos > valueStart + value.length) return null;
     const space = valueStart === colon + 1 ? " " : "";
+
+    if (row.movie && key === "note") {
+      if (!explicit) return null;
+      const info = state.field(editorInfoField, false);
+
+      if (!info) return null;
+
+      return {
+        from: valueStart,
+        to: valueStart + value.length,
+        validFor: /^[^\n]*$/,
+        options: getVaultTitles(info.app).map(({ file }) => ({
+          label: file.basename,
+          detail: file.path,
+          type: "wis-option",
+          apply: space + "[[" + file.path.replace(/\.md$/i, "") + "]]",
+        })),
+      };
+    }
+
+    const choices = optionValues(row);
+
+    if (!choices) return null;
 
     return {
       from: valueStart,
       to: valueStart + value.length,
-      options: peopleValues(key).map((choice, index) => ({
+      options: choices.map((choice, index) => ({
         boost: -index,
         label: choice.label,
         detail: "detail" in choice ? choice.detail : undefined,
-        type: "constant",
+        type: "wis-option",
         apply: space + choice.label,
       })),
     };
   }
 
   if (pos > start + key.length || !/^\w*$/.test(key)) return null;
-  const options = Object.entries(peopleKeys).filter(([label]) => !keys.has(label));
+  const options = Object.entries(row.movie ? movieKeys : peopleKeys).filter(([label]) => !keys.has(label));
 
   if (!options.length) return null;
 
@@ -219,7 +272,7 @@ export function completePeople({ state, pos }: CompletionContext): CompletionRes
     from: start,
     to: start + key.length,
     options: options.map(([label, detail]) => ({
-      label, detail, type: "property",
+      label, detail, type: "wis-option",
       apply(view, completion, from, to) {
         const insert = label + (colon < 0 ? ": " : "");
 

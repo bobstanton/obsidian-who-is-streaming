@@ -1,15 +1,15 @@
 import { App, Modal, Setting, setIcon } from "obsidian";
 import { NOTE_NAME_FIELD } from "./fields";
-import { POSTER_PROPERTY } from "./properties";
+import { LAST_SYNCED_PROPERTY, POSTER_PROPERTY } from "./properties";
 import { PlannedChange, RefreshPlan, plannedChanges } from "./refreshPlan";
 
 interface ChangeRow extends PlannedChange {
   enabled: boolean;
 }
 
-export function previewPlan(app: App, current: Record<string, unknown>, currentName: string, plan: RefreshPlan): Promise<Set<string> | undefined> {
+export function previewPlan(app: App, current: Record<string, unknown>, currentName: string, plan: RefreshPlan, firstSync = current[LAST_SYNCED_PROPERTY] == null): Promise<Set<string> | undefined> {
   return new Promise((resolve) => {
-    new PreviewRefreshModal(app, plan, plannedChanges(current, currentName, plan), resolve).open();
+    new PreviewRefreshModal(app, plan, plannedChanges(current, currentName, plan), resolve, firstSync).open();
   });
 }
 
@@ -17,7 +17,7 @@ export class PreviewRefreshModal extends Modal {
   private rows: ChangeRow[];
   private decided = false;
 
-  constructor(app: App, private readonly plan: RefreshPlan, changes: PlannedChange[], private readonly onDecision: (accepted: Set<string> | undefined) => void) {
+  constructor(app: App, private readonly plan: RefreshPlan, changes: PlannedChange[], private readonly onDecision: (accepted: Set<string> | undefined) => void, private readonly firstSync: boolean) {
     super(app);
     this.rows = changes.map((change) => ({ ...change, enabled: true }));
   }
@@ -56,7 +56,7 @@ export class PreviewRefreshModal extends Modal {
         this.decide(undefined);
         this.close();
       }))
-      .addButton((button) => button.setButtonText("Refresh").setCta().onClick(() => {
+      .addButton((button) => button.setButtonText(this.firstSync ? "Sync" : "Refresh").setCta().onClick(() => {
         this.decide(new Set(this.rows.filter((row) => row.enabled).map((row) => row.property)));
         this.close();
       }));

@@ -94,6 +94,12 @@ export class PosterCache {
     return task;
   }
 
+  async download(url: string, id: Identity) {
+    if (!providerImage(url)) throw new Error("Unsupported poster URL.");
+
+    await this.cached(url, id);
+  }
+
   async display(url: string, id?: Identity): Promise<string> {
     const legacy = legacyPoster(url);
 
@@ -182,12 +188,11 @@ export class PosterImages {
     this.pending = new WeakMap();
   }
 
-  show(cache: PosterCache, img: HTMLImageElement, url: string, id?: Identity, background?: HTMLElement) {
+  show(cache: PosterCache, img: HTMLImageElement, url: string, id?: Identity) {
     const load = () => {
       void cache.display(url, id).then(src => {
         if (!img.isConnected || !src) return;
         img.src = src;
-        background?.setCssProps({ "--poster-bg": "url(" + JSON.stringify(src) + ")" });
       });
     };
 

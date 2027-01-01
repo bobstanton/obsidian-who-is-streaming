@@ -6,3 +6,7 @@ export function creditNames(fm: Record<string, unknown>, director: boolean): str
   return [...new Set(entries.flatMap(([, value]): unknown[] => Array.isArray(value) ? value : [value])
     .filter((value): value is string => typeof value === "string").map(cleanName).filter(Boolean))];
 }
+
+export function personInitials(name: string) {
+  return name.split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("").toUpperCase();
+}

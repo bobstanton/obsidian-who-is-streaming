@@ -1,6 +1,7 @@
+import { GraphPortraits } from "./GraphPortraits";
 import type { PeopleOptions } from "./peopleOptions";
 import type { OpenPerson, People } from "./People";
-import { creditNames } from "./credits";
+import { creditNames, personInitials } from "./credits";
 import { titleIdentity } from "./titleId";
 import { Component, BasesAllOptions, BasesView, Keymap, QueryController } from "obsidian";
 import { Simulation, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from "d3-force";
@@ -8,7 +9,7 @@ import { getFrontmatterString } from "./frontmatterUtils";
 import { resolvePosterUrl } from "./posterUtils";
 import { POSTER_PROPERTY } from "./properties";
 import { getFrontmatter } from "./vaultTitles";
-import { GraphLink, GraphNode, GraphTitle, POSTER_HEIGHT, POSTER_WIDTH, buildCastGraph, focusOpacity, graphDistances } from "./castGraphModel";
+import { GraphLink, GraphNode, GraphTitle, POSTER_HEIGHT, POSTER_WIDTH, buildCastGraph, personRadius, focusOpacity, graphDistances } from "./castGraphModel";
 
 export const CastGraphViewType = "cast-graph";
 
@@ -23,6 +24,8 @@ const NARROW_VIEW_PX = 600;
 const NARROW_VIEW_MIN_FIT = 0.6;
 const DIM_ALPHA = 0.05;
 const SELECTED_POSTER_SCALE = 1.3;
+
+const collision = () => forceCollide<GraphNode>(node => node.radius + 6);
 
 interface Palette {
   text: string;
@@ -51,6 +54,7 @@ export class CastGraphBasesView extends BasesView {
   }
 
   public onDataUpdated(): void {
+    this.graph.setShowPortraits(this.config.get("showPortraits") !== false);
     this.rebuildGraph();
   }
 
@@ -72,6 +76,12 @@ export class CastGraphBasesView extends BasesView {
         default: true,
       },
       {
+        displayName: "Show portraits",
+        type: "toggle",
+        key: "showPortraits",
+        default: true,
+      },
+      {
         displayName: "Show titles with no shared people",
         type: "toggle",
         key: "showUnconnected",
@@ -89,11 +99,14 @@ export class CastGraphBasesView extends BasesView {
     const titles: GraphTitle[] = (this.data?.data ?? []).flatMap((entry) => {
       const fm = getFrontmatter(this.app, entry.file);
 
-      if (!titleIdentity(fm)) return [];
+      const identity = titleIdentity(fm);
+
+      if (!identity) return [];
       const posterValue = getFrontmatterString(fm, POSTER_PROPERTY);
 
       return [{
         id: entry.file.path,
+        identity,
         label: entry.file.basename,
         file: entry.file,
         posterUrl: posterValue ? resolvePosterUrl(this.app, posterValue) : null,
@@ -138,6 +151,8 @@ export class CastGraphCanvas extends Component {
   private graphSignature = "";
   private simulation: Simulation<GraphNode, GraphLink> | null = null;
 
+  private showPortraits = true;
+  private portraits?: GraphPortraits;
   private images = new Map<string, HTMLImageElement>();
   private transform = { x: 0, y: 0, k: 1 };
   private autoFit = true;
@@ -197,6 +212,8 @@ export class CastGraphCanvas extends Component {
       this.requestDraw();
     }));
 
+    this.people.graphPhotoListeners.add(this.refreshPortraits);
+    this.register(() => this.people.graphPhotoListeners.delete(this.refreshPortraits));
     this.resizeObserver = new ResizeObserver(() => this.onResize());
     this.resizeObserver.observe(this.containerEl);
   }
@@ -212,6 +229,7 @@ export class CastGraphCanvas extends Component {
       this.frameRequest = null;
     }
 
+    this.portraits = undefined;
     this.images.clear();
   }
 
@@ -264,9 +282,7 @@ export class CastGraphCanvas extends Component {
       this.neighbors.get(link.target)?.add(link.source);
     }
 
-    const urls = new Set(nodes.map(node => node.posterUrl));
-
-    for (const url of this.images.keys()) if (!urls.has(url)) this.images.delete(url);
+    this.resetPortraits();
 
     this.simulation?.stop();
     this.simulation = null;
@@ -280,7 +296,7 @@ export class CastGraphCanvas extends Component {
     this.simulation = forceSimulation<GraphNode, GraphLink>(nodes)
       .force("link", forceLink<GraphNode, GraphLink>(links).distance(80).strength(0.6))
       .force("charge", forceManyBody<GraphNode>().strength(-260).distanceMax(600))
-      .force("collide", forceCollide<GraphNode>((node) => node.radius + 6))
+      .force("collide", collision())
       .force("x", forceX<GraphNode>(0).strength(0.06))
       .force("y", forceY<GraphNode>(0).strength(0.06))
       .alpha(carriedOver > 0 ? 0.4 : 1)
@@ -290,10 +306,41 @@ export class CastGraphCanvas extends Component {
       });
   }
 
+  setShowPortraits(show: boolean) {
+    if (this.showPortraits === show) return;
+    this.showPortraits = show;
+    this.refreshPortraits();
+  }
+
+  private refreshPortraits = () => {
+    const previous = !!this.portraits;
+
+    this.resetPortraits();
+    if (previous !== !!this.portraits) this.simulation?.force("collide", collision()).alpha(0.4).restart();
+    this.requestDraw();
+  };
+
+  private resetPortraits() {
+    const posters = new Set(this.nodes.map(node => node.posterUrl));
+
+    for (const url of this.images.keys()) if (!posters.has(url)) this.images.delete(url);
+    const enabled = this.showPortraits && !this.display?.textOnly && this.display?.photos !== false && this.people.plugin.settings.photoSource !== "off";
+    const portraits = enabled ? new GraphPortraits(this.links, this.people.data, () => {
+      if (this.portraits === portraits) this.requestDraw();
+    }) : undefined;
+
+    this.portraits = portraits;
+
+    for (const node of this.nodes) {
+      if (node.kind !== "person") continue;
+      node.radius = personRadius(node.titleCount, !!portraits, node === this.root);
+    }
+  }
+
   private loadImage(url: string, node: GraphNode): void {
     if (this.images.has(url)) return;
     const img = createEl("img");
-    const id = node.file && titleIdentity(getFrontmatter(this.people.app, node.file));
+    const source = node.kind === "person" ? this.people.data.photo(url) : this.people.plugin.providers.posters.display(url, node.identity);
 
     this.images.set(url, img);
 
@@ -301,7 +348,7 @@ export class CastGraphCanvas extends Component {
       if (this.images.get(url) === img) this.requestDraw();
     };
 
-    void this.people.plugin.providers.posters.display(url, id).then(src => {
+    void source.then(src => {
       if (src && this.images.get(url) === img) img.src = src;
     });
   }
@@ -691,35 +738,40 @@ export class CastGraphCanvas extends Component {
 
     const byAlpha = [...this.nodes].sort((a, b) => alphaOf(a) - alphaOf(b));
 
-    for (const node of byAlpha) {
-      if (node.kind !== "person") continue;
-      ctx.globalAlpha = alphaOf(node);
-      ctx.fillStyle = isBackground(node) ? this.palette.muted : node.isCast ? this.palette.cast : this.palette.director;
-      ctx.beginPath();
-      ctx.arc(node.x ?? 0, node.y ?? 0, node.radius, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (node.isCast && node.isDirector && !isBackground(node)) {
-        ctx.strokeStyle = this.palette.director;
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.lineWidth = baseWidth;
-      }
-    }
-
-    for (const node of byAlpha) {
-      if (node.kind !== "movie") continue;
-      ctx.globalAlpha = alphaOf(node);
+    const visible = (node: GraphNode) => {
       const px = (node.x ?? 0) * k + x;
       const py = (node.y ?? 0) * k + y;
       const margin = node.radius * k;
 
-      if (px < -margin || py < -margin || px > this.width + margin || py > this.height + margin) continue;
+      return px >= -margin && py >= -margin && px <= this.width + margin && py <= this.height + margin;
+    };
+    const faces: GraphNode[] = [];
+    const font = this.containerEl.win.getComputedStyle(this.containerEl).fontFamily;
+
+    for (const node of byAlpha) {
+      if (node.kind !== "person" || !visible(node)) continue;
+      ctx.globalAlpha = alphaOf(node);
+      const background = isBackground(node);
+      const showFace = !!this.portraits && !background && (node === focus || node.radius * k >= 8);
+
+      if (showFace) {
+        if (node === focus) faces.unshift(node);
+        else faces.push(node);
+      }
+
+      this.drawPerson(ctx, node, background, showFace, font);
+    }
+
+    this.portraits?.load(faces);
+
+    for (const node of byAlpha) {
+      if (node.kind !== "movie" || !visible(node)) continue;
+      ctx.globalAlpha = alphaOf(node);
       if (node.posterUrl && !isBackground(node)) this.loadImage(node.posterUrl, node);
       this.drawPoster(ctx, node, node === focus, isBackground(node), node === this.selected);
     }
 
-    ctx.font = `${LABEL_FONT_SIZE}px ${this.containerEl.win.getComputedStyle(this.containerEl).fontFamily}`;
+    ctx.font = `${LABEL_FONT_SIZE}px ${font}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     ctx.lineJoin = "round";
@@ -745,6 +797,52 @@ export class CastGraphCanvas extends Component {
     }
 
     ctx.globalAlpha = 1;
+  }
+
+  private drawPerson(ctx: CanvasRenderingContext2D, node: GraphNode, background: boolean, showFace: boolean, font: string) {
+    const x = node.x ?? 0;
+    const y = node.y ?? 0;
+    const r = node.radius;
+
+    ctx.save();
+    ctx.fillStyle = background ? this.palette.muted : node.isCast ? this.palette.cast : this.palette.director;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (node.isCast && node.isDirector && !background) {
+      ctx.strokeStyle = this.palette.director;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    if (showFace) {
+      const url = this.portraits?.urls.get(node);
+
+      if (url) this.loadImage(url, node);
+      const image = url && this.images.get(url);
+      const size = (r - 2) * 2;
+
+      ctx.beginPath();
+      ctx.arc(x, y, r - 2, 0, Math.PI * 2);
+      ctx.clip();
+
+      if (image && image.complete && image.naturalWidth) {
+        const crop = Math.min(image.naturalWidth, image.naturalHeight);
+
+        ctx.drawImage(image, (image.naturalWidth - crop) / 2, (image.naturalHeight - crop) / 4, crop, crop, x - size / 2, y - size / 2, size, size);
+      } else {
+        ctx.fillStyle = this.palette.surface;
+        ctx.fill();
+        ctx.font = `600 ${r * 0.75}px ${font}`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = this.palette.text;
+        ctx.fillText(personInitials(node.label), x, y, size - 3);
+      }
+    }
+
+    ctx.restore();
   }
 
   private getFocusDistances(focus: GraphNode): Map<GraphNode, number> {

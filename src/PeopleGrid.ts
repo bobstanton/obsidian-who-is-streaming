@@ -1,3 +1,4 @@
+import { personInitials } from "./credits";
 import { peopleOptions, type PeopleOptions } from "./peopleOptions";
 import { Component, Platform, setIcon } from "obsidian";
 import { personPanel } from "./ConnectionsView";
@@ -28,6 +29,7 @@ export class PeopleGrid extends Component {
 
   onload() {
     this.containerEl.addClass("wis-people-block");
+    this.people.registerPortraits(this, this.containerEl);
     this.register(() => this.buttons.clear());
     this.registerDomEvent(this.containerEl, "keydown", (evt) => {
       if (evt.key !== "Escape" || !this.details) return;
@@ -75,13 +77,7 @@ export class PeopleGrid extends Component {
     button.setAttribute("aria-expanded", "false");
 
     if (portraits) {
-      const initials = person.name
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((part) => Array.from(part)[0])
-        .join("")
-        .toUpperCase();
-      const avatar = button.createSpan({ cls: "wis-avatar", text: initials, attr: { "aria-hidden": "true" } });
+      const avatar = button.createSpan({ cls: "wis-avatar wis-portrait", text: personInitials(person.name), attr: { "aria-hidden": "true" } });
 
       button.prepend(avatar);
     }
@@ -169,8 +165,8 @@ export class PeopleGrid extends Component {
 
     if (!details) return;
     const previous = switching ? details.querySelector<HTMLElement>(".wis-profile") : null;
-    const moviesHeight = previous?.querySelector<HTMLElement>(".wis-other-movies")?.offsetHeight ?? 0;
-    const profileHeight = (previous?.offsetHeight ?? 0) - moviesHeight;
+    const filmographyHeight = previous?.querySelector<HTMLElement>(".wis-filmography")?.offsetHeight ?? 0;
+    const profileHeight = (previous?.offsetHeight ?? 0) - filmographyHeight;
 
     details.setCssProps({ "--wis-previous-profile-height": profileHeight + "px" });
     if (this.panel) this.removeChild(this.panel);

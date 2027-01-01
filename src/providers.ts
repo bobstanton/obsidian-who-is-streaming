@@ -4,7 +4,7 @@ import { combineSearchResults } from "./searchResults";
 import type Plugin from "./main";
 import { type Identity, type TitleType, titleIdentity } from "./titleId";
 import { PublicData } from "./publicData";
-import { type Title, type Artwork, type Data, fromMaze, fromTmdb, fromShow, identifiers, IdentityConflict, mergeIdentity, mazeImage, record, rows, string, positive, tmdbPath, present, pickValue } from "./catalog";
+import { type Title, type Artwork, type Data, fromMaze, fromTmdb, fromShow, identifiers, IdentityConflict, mergeIdentity, mazeImage, unique, record, rows, string, positive, tmdbPath, present, pickValue } from "./catalog";
 import { enabled, sourceFor, syncSeasons, preferred, supports, extras, labels, type Source } from "./providerSettings";
 import { NOTE_NAME_FIELD, SHARED_FIELDS } from "./fields";
 import { TMDB_RATING_PROPERTY, SERVICE_RATING_PROPERTY } from "./properties";
@@ -14,6 +14,12 @@ import { PosterCache } from "./posterCache";
 import { downloadPoster, localPosterLink } from "./notes";
 import { normaliseTitle } from "./vaultTitles";
 import { formatLastSynced } from "./lastSynced";
+
+function tmdbImages(data: unknown, kind: "profiles" | "posters" | "backdrops") {
+  const size = { profiles: "h632", posters: "w500", backdrops: "w1280" }[kind];
+
+  return unique(rows(record(data)[kind]).map(item => string(item.file_path)).filter(path => path.startsWith("/")).map(path => "https://image.tmdb.org/t/p/" + size + path));
+}
 
 export class Providers {
   readonly publicData: PublicData;
@@ -132,12 +138,19 @@ export class Providers {
 
     try {
       await result.download?.();
-    } catch {
-      delete result.fields.Poster;
+    } catch (error) {
+      console.warn("Poster download failed:", error);
+      if (this.settings.posterMode !== "plugin") delete result.fields.Poster;
     }
 
     return { variables: result.variables, write: (fm: Data) => writeFields(fm, result.fields) };
   }
+  async cardCredits(title: Title) {
+    if (title.source === "tmdb" && title.tmdbId) return this.fetchTitle("tmdb", { type: title.type, tmdbId: title.tmdbId });
+    if (title.source === "tvmaze" && title.mazeId && this.settings.tvmaze)
+      return fromMaze(await this.publicData.series(title.mazeId, true));
+  }
+
   private async fetchTitle(source: Source, id: Identity, seasons = false) {
     if (!enabled(this.settings, source)) return;
 
@@ -370,7 +383,7 @@ export class Providers {
     const sized = posterSize(url, s.artworkSize);
 
     if (s.posterMode === "plugin") {
-      return { value: sized, download: async () => { await this.posters.display(sized, id); } };
+      return { value: sized, download: () => this.posters.download(sized, id) };
     }
 
     if (s.posterMode !== "local") return { value: sized };
@@ -378,6 +391,29 @@ export class Providers {
 
     return { value: localPosterLink(s, file), download: () => downloadPoster(this.plugin.app, s, file, sized) };
   }
+  async portraits(id: number) {
+    const images = await this.plugin.tmdbApi.get("/person/" + id + "/images", {});
+
+    if (!images) throw new Error("Missing portraits");
+
+    return { Photos: tmdbImages(images, "profiles") };
+  }
+
+  async titleImages(id: Identity, source: "tmdb" | "tvmaze") {
+    if (source === "tmdb") {
+      const images = await this.plugin.tmdbApi.get(tmdbPath(id.type) + "/" + id.tmdbId + "/images", {});
+
+      if (!images) throw new Error("Missing artwork");
+
+      return { Posters: tmdbImages(images, "posters"), Backdrops: tmdbImages(images, "backdrops") };
+    }
+
+    const images = await this.publicData.tv("/shows/" + id.mazeId + "/images");
+    const urls = (kind: string) => unique(rows(images).filter(image => image.type === kind).map(image => mazeImage({ original: record(record(image.resolutions).original).url }) ?? ""));
+
+    return { Posters: urls("poster"), Backdrops: urls("background") };
+  }
+
   async artwork(identity: Identity, includeSizes = false) {
     const id = { ...identity };
     const choices: Artwork[] = [];
@@ -405,21 +441,10 @@ export class Providers {
 
       if (includeSizes && small) add({ source, url: small });
 
-      if (source === "tmdb") {
-        const images = await this.plugin.tmdbApi.get(tmdbPath(id.type) + "/" + id.tmdbId + "/images", {});
+      if (source !== "streaming") {
+        const images = await this.titleImages(id, source).catch(() => undefined);
 
-        for (const item of rows(record(images).posters)) {
-          if (string(item.file_path)) add({ source, url: "https://image.tmdb.org/t/p/w500" + string(item.file_path) });
-        }
-      } else if (source === "tvmaze") {
-        const images = await this.publicData.tv("/shows/" + id.mazeId + "/images").catch(() => undefined);
-
-        for (const image of rows(images)) {
-          const original = record(record(image.resolutions).original);
-          const url = mazeImage({ original: original.url });
-
-          if (image.type === "poster" && url) add({ source, url });
-        }
+        for (const url of images?.Posters ?? []) add({ source, url });
       }
     }
 

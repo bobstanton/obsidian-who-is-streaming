@@ -1,8 +1,9 @@
+import { renderBlockError } from "./blockError";
 import { PEOPLE_BLOCK, parsePeopleOptions, type PeopleOptions } from "./peopleOptions";
 import { PEOPLE_SEARCH, PeopleSearchView } from "./PeopleSearchView";
 import { labels } from "./providerSettings";
 import { PeopleData } from "./peopleData";
-import { App, MarkdownView, Menu, Notice, SuggestModal } from "obsidian";
+import { App, type Component, Keymap, MarkdownView, Menu, Notice, SuggestModal } from "obsidian";
 import type WhoIsStreamingPlugin from "./main";
 import { GraphLink, GraphNode, GraphTitle } from "./castGraphModel";
 import { getFrontmatterString, isTitleNote } from "./frontmatterUtils";
@@ -26,6 +27,8 @@ export type OpenPerson = (person: Person, mode?: PersonMode) => void;
 
 export class People {
   readonly data: PeopleData;
+  readonly graphPhotoListeners = new Set<() => void>();
+  private portraitRoots = new Set<HTMLElement>();
   private blocks = new WeakMap<HTMLElement, PeopleBlock>();
   readonly app: App;
   private collection?: GraphTitle[];
@@ -70,13 +73,13 @@ export class People {
     plugin.registerMarkdownCodeBlockProcessor(PEOPLE_BLOCK, (source, el, ctx) => {
       const file = vault.getFileByPath(ctx.sourcePath);
 
-      if (!file) return;
+      if (!file) return renderBlockError(el, "No source note found.");
       let options: Partial<PeopleOptions>;
 
       try {
         options = parsePeopleOptions(source);
-      } catch {
-        el.createEl("small", { text: "Check the block options and YAML formatting." });
+      } catch (error) {
+        renderBlockError(el, error instanceof Error ? error.message : "Check the YAML formatting.", true);
 
         return;
       }
@@ -86,6 +89,19 @@ export class People {
       this.blocks.set(el, block);
       ctx.addChild(block);
     });
+  }
+
+  registerPortraits(owner: Component, root: HTMLElement) {
+    this.portraitRoots.add(root);
+    root.dataset.wisPortraitShape = this.plugin.settings.portraitShape;
+    owner.register(() => {
+      this.portraitRoots.delete(root);
+      delete root.dataset.wisPortraitShape;
+    });
+  }
+
+  updatePortraitShape() {
+    for (const root of this.portraitRoots) root.dataset.wisPortraitShape = this.plugin.settings.portraitShape;
   }
 
   private activeTitle() {
@@ -100,7 +116,7 @@ export class People {
       this.collection = getVaultTitles(this.app).map(({ file, frontmatter: fm }) => {
         const poster = getFrontmatterString(fm, POSTER_PROPERTY);
         const title = {
-          id: file.path, file, label: file.basename,
+          id: file.path, file, label: file.basename, identity: titleIdentity(fm),
           posterUrl: poster ? resolvePosterUrl(this.app, poster) : null,
           cast: creditNames(fm, false), directors: creditNames(fm, true),
         };
@@ -127,9 +143,8 @@ export class People {
 
   fromNode(node: GraphNode, links: GraphLink[]): Person {
     const link = links.find(edge => edge.source === node);
-    const file = link?.target.file;
 
-    return { name: node.label, director: link?.role === "director", title: file && titleIdentity(getFrontmatter(this.app, file)) };
+    return { name: node.label, director: link?.role === "director", title: link?.target.identity };
   }
 
   private choose(mode: "profile" | "connections") {
@@ -171,6 +186,26 @@ export class People {
     if (!options.length) new Notice("No cast or directors found.");
     else if (options.length === 1) select(options[0]);
     else new PersonPicker(this.app, options, select).open();
+  }
+
+  link(parent: HTMLElement, person: Person, open: OpenPerson = this.open, options?: PeopleOptions) {
+    const link = parent.createEl("a", { cls: "wis-person", text: person.name, attr: { role: "link", tabindex: "0" } });
+    const follow = (evt: MouseEvent | KeyboardEvent) => {
+      evt.preventDefault();
+      evt.stopPropagation();
+      if (evt.type === "auxclick" || Keymap.isModEvent(evt)) this.navigate(person, "profile", true);
+      else open(person);
+    };
+
+    link.addEventListener("click", follow);
+    link.addEventListener("auxclick", evt => {
+      if (evt.button === 1) follow(evt);
+    });
+    link.addEventListener("keydown", evt => {
+      if (evt.key === "Enter" && !evt.repeat) follow(evt);
+    });
+    link.addEventListener("mouseover", evt => evt.stopPropagation());
+    link.addEventListener("contextmenu", evt => this.menu(evt, person, open, options));
   }
 
   button(parent: HTMLElement, person: Person, open: OpenPerson = this.open, options?: PeopleOptions) {
@@ -224,13 +259,13 @@ export class People {
     return person;
   }
 
-  open: OpenPerson = (person, mode = "profile") => {
-    const workspace = this.app.workspace;
-    const current = workspace.getActiveViewOfType(ConnectionsView);
-    const leaf = current?.leaf ?? workspace.getLeaf("tab");
+  open: OpenPerson = (person, mode = "profile") => this.navigate(person, mode, false);
+
+  private navigate(person: Person, mode: PersonMode, newTab: boolean) {
+    const leaf = this.app.workspace.getLeaf(newTab ? "tab" : false);
 
     void leaf.setViewState({ type: CONNECTIONS, active: true, state: { ...person, mode } });
-  };
+  }
 }
 
 class PersonPicker extends SuggestModal<Person> {

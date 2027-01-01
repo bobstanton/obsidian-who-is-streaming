@@ -1,3 +1,4 @@
+import { registerMovieBlock } from "./MovieBlock";
 import { peopleEditor } from "./peopleEditor";
 import { Providers } from "./providers";
 import { sharesId } from "./searchResults";
@@ -63,6 +64,7 @@ export default class WhoIsStreamingPlugin extends Plugin {
 
     this.addSettingTab(new WhoIsStreamingSettingsTab(this.app, this));
     this.people = new People(this);
+    registerMovieBlock(this);
     this.registerEditorExtension(peopleEditor);
     this.registerViews();
     registerCommands(this);
@@ -118,6 +120,7 @@ export default class WhoIsStreamingPlugin extends Plugin {
     delete loaded["streamingFallback"];
     delete loaded["addPeopleBlock"];
     delete loaded["registerPeopleLists"];
+    delete loaded["otherTitles"];
     this.settings = Object.assign({}, DEFAULT_SETTINGS, loaded);
 
     this.settings.fieldSources = {

@@ -1,6 +1,7 @@
 import { App, TFile } from "obsidian";
 import { NOTE_NAME_FIELD } from "./fields";
 import { FrontmatterWriter, isRecord } from "./frontmatterUtils";
+import { providerImage } from "./posterUtils";
 import { renameNote } from "./notes";
 import { ID_PROPERTIES } from "./titleId";
 import { LAST_SYNCED_PROPERTY, POSTER_PROPERTY, TYPE_PROPERTY } from "./properties";
@@ -28,7 +29,7 @@ export function writeFields(fm: Record<string, unknown>, fields: Record<string, 
   for (const key of keys) {
     const value = fields[key];
 
-    if (key === POSTER_PROPERTY && (posterFailed || fm["Poster locked"])) continue;
+    if (key === POSTER_PROPERTY && (fm["Poster locked"] || (posterFailed && !(typeof value === "string" && providerImage(value))))) continue;
     if (value === undefined) delete fm[key];
     else fm[key] = value;
   }
@@ -67,13 +68,19 @@ export async function applyPlan(app: App, file: TFile, plan: RefreshPlan, accept
 
   let posterFailed = false;
 
-  if (plan.posterDownload && accepts(POSTER_PROPERTY)) {
+  const downloadPoster = async () => {
     try {
-      await plan.posterDownload();
-    } catch {
+      await plan.posterDownload?.();
+    } catch (error) {
+      console.warn("Poster download failed:", error);
       posterFailed = true;
     }
-  }
+  };
+
+  const posterAccepted = accepts(POSTER_PROPERTY);
+  let unchangedPoster = false;
+
+  if (plan.posterDownload && posterAccepted) await downloadPoster();
 
   const renameWarning = plan.newName && accepts(NOTE_NAME_FIELD) ? await renameNote(app, file, plan.newName) : undefined;
 
@@ -84,6 +91,7 @@ export async function applyPlan(app: App, file: TFile, plan: RefreshPlan, accept
     if (!isRecord(frontmatter)) return;
     const next = propose(frontmatter, plan.writers);
 
+    unchangedPoster = !!frontmatter[POSTER_PROPERTY] && frontmatter[POSTER_PROPERTY] === next[POSTER_PROPERTY];
     firstSync = frontmatter[LAST_SYNCED_PROPERTY] == null && next[LAST_SYNCED_PROPERTY] != null;
     properties = frontmatter;
 
@@ -92,6 +100,7 @@ export async function applyPlan(app: App, file: TFile, plan: RefreshPlan, accept
     writeFields(frontmatter, next, keys, posterFailed);
   });
 
+  if (plan.posterDownload && !posterAccepted && unchangedPoster) await downloadPoster();
   if (properties) await plan.afterWrite?.(firstSync, properties);
 
   return [plan.warning, renameWarning, posterFailed && "Could not download the poster."].filter(Boolean).join(" ") || undefined;

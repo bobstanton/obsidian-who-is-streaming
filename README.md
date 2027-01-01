@@ -42,7 +42,18 @@ Season availability:
   - Prime Video (S5–S8)
 ```
 
+## Movie cards
 
+Use an empty `who-is-streaming-movie` block to show the current note’s movie or series. To show several titles, add one `note` line per wikilink or vault path.
+
+````markdown
+```who-is-streaming-movie
+layout: poster
+note: [[Alien (1979)]]
+note: [[Aliens (1986)]]
+note: [[Alien 3 (1992)]]
+```
+````
 
 ## Cast and directors
 
@@ -52,12 +63,12 @@ Add a `who-is-streaming-people` block to a title note or template to display the
 
 ````markdown
 ```who-is-streaming-people
-otherTitles: manual
+filmography: manual
 biography: false
 ```
 ````
 
-Set `otherTitles` to `manual` to load other titles on request, `false` to hide them or `true` to load them automatically. Press **Ctrl+Space** inside the block to list options and values.
+Filmography lists movies and series outside the collection. Set `filmography` to `manual` to load the filmography on request, `false` to hide it or `true` to load it automatically. Press **Ctrl+Space** inside the block to list options and values.
 
 A block containing only `text` displays names without photographs.
 
@@ -75,16 +86,16 @@ New title notes and the first refresh of an empty note use the [Knap template](d
 
 ## Network requests
 
-| Destination                                                                                   | Data sent                                                                   | Purpose                                                                                 |
-| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| [Streaming Availability API](https://www.movieofthenight.com/about/api) by Movie of the Night | API key, title or TMDB ID, country, services and filters                    | Search titles, check availability and load countries and genres.                        |
-| Configured Jellyfin servers                                                                   | API key, item IDs and optional user ID                                      | Read library titles, availability and watch history.                                    |
-| [TVmaze](https://www.tvmaze.com/api)                                                          | Series titles, TVmaze, TVDB and IMDb IDs, person names and IDs          | Search series and people, load credits, episodes, profiles and images.                  |
-| [Wikidata](https://www.wikidata.org/)                                                         | Search terms and title, person and entity IDs                               | Search titles, match IDs and load selected details.                                     |
-| [Wikipedia](https://www.wikipedia.org/)                                                       | Article title and language                                                  | Load a linked biography introduction and its license.                                   |
-| Poster hosts                                                                                  | Image paths from title metadata                                             | Display posters or save them in the vault or plugin folder.                             |
-| `api.themoviedb.org`                                                                          | TMDB API key or token, title, year, external IDs, person ID or name         | Search, discover and identify titles, load availability, artwork, credits and profiles. |
-| `image.tmdb.org`                                                                              | Image paths                                                                 | Load posters and headshots.                                                             |
+| Destination                                                                                   | Data sent                                                           | Purpose                                                                                 |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| [Streaming Availability API](https://www.movieofthenight.com/about/api) by Movie of the Night | API key, title or TMDB ID, country, services and filters            | Search titles, check availability and load countries and genres.                        |
+| Configured Jellyfin servers                                                                   | API key, item IDs and optional user ID                              | Read library titles, availability and watch history.                                    |
+| [TVmaze](https://www.tvmaze.com/api)                                                          | Series titles, TVmaze, TVDB and IMDb IDs, person names and IDs      | Search series and people, load credits, episodes, profiles and images.                  |
+| [Wikidata](https://www.wikidata.org/)                                                         | Search terms and title, person and entity IDs                       | Search titles, match IDs and load selected details.                                     |
+| [Wikipedia](https://www.wikipedia.org/)                                                       | Article title and language                                          | Load a linked biography introduction and its license.                                   |
+| Poster hosts                                                                                  | Image paths from title metadata                                     | Display posters or save them in the vault or plugin folder.                             |
+| `api.themoviedb.org`                                                                          | TMDB API key or token, title, year, external IDs, person ID or name | Search, discover and identify titles, load availability, artwork, credits and profiles. |
+| `image.tmdb.org`                                                                              | Image paths                                                         | Load posters, backdrops and headshots.                                                  |
 
 **Search TMDB** opens a browser search for the selected name.
 

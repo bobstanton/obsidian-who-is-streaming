@@ -104,7 +104,9 @@ export class TmdbNotes {
 
       if (this.settings.showPreviewDialog) {
         reporter.pause();
-        accepted = await previewPlan(this.plugin.app, getFrontmatter(this.plugin.app, file), file.basename, planned.plan);
+        const current = getFrontmatter(this.plugin.app, file);
+
+        accepted = await previewPlan(this.plugin.app, current, file.basename, planned.plan, !numericId(current[TMDB_ID_PROPERTY]));
 
         if (!accepted) {
           reporter.cancel();

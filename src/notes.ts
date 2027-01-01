@@ -62,7 +62,9 @@ export function localPosterLink(settings: WhoIsStreamingSettings, tmdbId: string
 export async function fetchImage(url: string) {
   const response = await requestUrl({ url, method: "GET" });
 
-  if (!response.headers["content-type"]?.startsWith("image/")) throw new Error("Expected an image.");
+  const contentType = Object.entries(response.headers).find(([key]) => key.toLowerCase() === "content-type")?.[1];
+
+  if (!contentType?.trim().toLowerCase().startsWith("image/") || !response.arrayBuffer.byteLength) throw new Error("Expected an image.");
 
   return response.arrayBuffer;
 }

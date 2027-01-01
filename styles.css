@@ -1,98 +1,20 @@
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) {
+:where(.who-is-streaming-results, .wis-collection-grid) {
+  --wis-card-radius: 8px;
+  --wis-poster-radius: 4px;
   --wis-scrim-top: rgba(0, 0, 0, 0.7);
   --wis-scrim-bottom: rgba(0, 0, 0, 0.95);
   --wis-on-poster: #ffffff;
   --wis-on-poster-muted: rgba(255, 255, 255, 0.88);
 }
 
-.who-is-streaming-suggestion {
-  padding: 8px 4px;
-}
-
-.who-is-streaming-suggestion .suggestion-content {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-/* Shared styles for poster and icon fallback */
-.who-is-streaming-suggestion :is(.suggestion-poster, .suggestion-icon-fallback) {
-  flex-shrink: 0;
-  width: 60px;
-  height: 90px;
-  border-radius: 4px;
-}
-
-.who-is-streaming-suggestion .suggestion-poster {
-  overflow: hidden;
-  box-shadow: var(--shadow-s);
-}
-
-.who-is-streaming-suggestion .suggestion-poster img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.who-is-streaming-suggestion .suggestion-icon-fallback {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--background-modifier-border);
-}
-
-.who-is-streaming-suggestion .suggestion-icon-fallback svg {
-  width: 32px;
-  height: 32px;
-  opacity: 0.5;
-}
-
-.who-is-streaming-suggestion .suggestion-details {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.who-is-streaming-suggestion .show-title {
-  font-weight: 600;
-  font-size: 1.1em;
-  color: var(--text-normal);
-}
-
-.who-is-streaming-suggestion .show-meta {
-  font-size: 0.9em;
-  color: var(--text-muted);
-}
-
-.who-is-streaming-suggestion .show-genres {
-  font-size: 0.85em;
-  color: var(--text-faint);
-  font-style: italic;
-}
-
-.who-is-streaming-suggestion .show-people {
-  font-size: 0.85em;
-  color: var(--text-muted);
-  display: block;
-}
-
-.who-is-streaming-suggestion .show-overview {
-  font-size: 0.9em;
-  color: var(--text-muted);
-  line-height: 1.4;
-  margin-top: 4px;
-}
-
 /* === Preview Modal === */
 .who-is-streaming-preview-modal {
-  padding: 20px;
+  padding: var(--size-4-5);
 }
 
 .who-is-streaming-preview-modal .preview-poster {
   text-align: center;
-  margin: 16px 0;
+  margin: var(--size-4-4) 0;
 }
 
 .who-is-streaming-preview-modal .preview-poster img {
@@ -103,11 +25,11 @@
 
 .who-is-streaming-preview-modal .preview-subtitle {
   color: var(--text-muted);
-  margin-bottom: 16px;
+  margin-bottom: var(--size-4-4);
 }
 
 .who-is-streaming-preview-modal .preview-no-changes {
-  padding: 16px;
+  padding: var(--size-4-4);
   background: var(--background-secondary);
   border-radius: 4px;
   color: var(--text-muted);
@@ -115,12 +37,12 @@
 }
 
 .who-is-streaming-preview-modal .preview-changes {
-  margin: 16px 0;
+  margin: var(--size-4-4) 0;
 }
 
 .who-is-streaming-preview-modal .preview-change-item {
-  padding: 12px;
-  margin-bottom: 8px;
+  padding: var(--size-4-3);
+  margin-bottom: var(--size-4-2);
   background: var(--background-secondary);
   border-radius: 4px;
   border-left: 3px solid var(--interactive-accent);
@@ -128,14 +50,14 @@
 
 .who-is-streaming-preview-modal .preview-change-item strong {
   display: block;
-  margin-bottom: 4px;
+  margin-bottom: var(--size-4-1);
   color: var(--text-normal);
 }
 
 .who-is-streaming-preview-modal .preview-change-details {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--size-4-2);
   font-size: 0.9em;
 }
 
@@ -150,11 +72,37 @@
 
 .who-is-streaming-preview-modal .preview-new-value {
   color: var(--text-accent);
-  font-weight: 500;
+  font-weight: var(--font-medium, 500);
+}
+
+/* === Poster Preview in Changes === */
+:where(.who-is-streaming-preview-modal) .preview-poster-change {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-2);
+}
+
+:where(.who-is-streaming-preview-modal) .preview-poster-thumbnail {
+  max-width: 150px;
+  max-height: 225px;
+  border-radius: 4px;
+  box-shadow: var(--shadow-s);
+  object-fit: cover;
+}
+
+:where(.who-is-streaming-preview-modal) .preview-poster-url {
+  font-size: 0.85em;
+  color: var(--text-muted);
+  word-break: break-all;
+  font-family: var(--font-monospace);
+  background: var(--background-secondary);
+  padding: var(--size-4-1) var(--size-4-2);
+  border-radius: 3px;
 }
 
 .who-is-streaming-progress-modal {
-  padding: 20px;
+  padding: var(--size-4-5);
   min-width: 400px;
 }
 
@@ -164,7 +112,7 @@
   background: var(--background-secondary);
   border-radius: 12px;
   overflow: hidden;
-  margin: 16px 0;
+  margin: var(--size-4-4) 0;
 }
 
 .who-is-streaming-progress-modal .progress-bar {
@@ -187,65 +135,73 @@
   background: var(--interactive-accent);
 }
 
-.who-is-streaming-ribbon-disabled {
-  pointer-events: none;
-}
-
 .who-is-streaming-progress-modal .progress-status {
   font-size: 0.95em;
   color: var(--text-muted);
-  margin: 12px 0;
+  margin: var(--size-4-3) 0;
   text-align: center;
 }
 
 .who-is-streaming-progress-modal .progress-details {
   font-size: 0.9em;
   color: var(--text-normal);
-  padding: 12px;
+  padding: var(--size-4-3);
   background: var(--background-secondary);
   border-radius: 4px;
-  margin: 16px 0;
+  margin: var(--size-4-4) 0;
   min-height: 40px;
 }
 
 .who-is-streaming-progress-modal .progress-buttons {
-  margin-top: 20px;
+  margin-top: var(--size-4-5);
   display: flex;
   justify-content: center;
 }
 
 .who-is-streaming-progress-modal button {
-  padding: 8px 24px;
+  padding: var(--size-4-2) var(--size-4-6);
+}
+
+/* === Progress Modal Error Display === */
+:where(.who-is-streaming-progress-modal) .progress-errors {
+  display: block;
+}
+
+:where(.who-is-streaming-progress-modal) .progress-errors.hidden {
+  display: none;
+}
+
+:where(.who-is-streaming-progress-modal) .progress-error-header {
+  margin-top: var(--size-4-4);
+  margin-bottom: var(--size-4-2);
+}
+
+:where(.who-is-streaming-progress-modal) .progress-error-list {
+  max-height: 200px;
+  overflow-y: auto;
+  font-size: 0.9em;
+}
+
+:where(.who-is-streaming-progress-modal) .progress-error-item {
+  margin-bottom: var(--size-4-2);
+  padding: var(--size-4-2);
+  background: var(--background-secondary);
+  border-radius: 4px;
+}
+
+:where(.who-is-streaming-progress-modal) .progress-error-text {
+  color: var(--text-error);
+}
+
+:where(.who-is-streaming-progress-modal) .progress-error-file-count {
+  font-size: 0.85em;
+  color: var(--text-muted);
+  margin-top: var(--size-4-1);
 }
 
 @media (max-width: 768px) {
-  .modal {
-    max-width: 95vw;
-  }
-
-  .who-is-streaming-suggestion .suggestion-poster,
-  .who-is-streaming-suggestion .suggestion-icon-fallback {
-    width: 50px;
-    height: 75px;
-  }
-
-  .who-is-streaming-suggestion .suggestion-content {
-    gap: 8px;
-  }
-
-  .who-is-streaming-suggestion .show-title {
-    font-size: 1em;
-  }
-
-  .who-is-streaming-suggestion .show-overview {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-
   .who-is-streaming-preview-modal {
-    padding: 12px;
+    padding: var(--size-4-3);
   }
 
   .who-is-streaming-preview-modal .preview-poster img {
@@ -255,7 +211,7 @@
   .who-is-streaming-preview-modal .preview-change-details {
     flex-direction: column;
     align-items: flex-start;
-    gap: 4px;
+    gap: var(--size-4-1);
   }
 
   .who-is-streaming-preview-modal .preview-arrow {
@@ -263,27 +219,10 @@
   }
 
   .who-is-streaming-progress-modal {
-    min-width: unset;
-    width: 95vw;
-    padding: 16px;
+    min-width: 0;
+    max-width: 100%;
+    padding: var(--size-4-4);
   }
-}
-
-@media (hover: none) and (pointer: coarse) {
-  .suggestion-item {
-    min-height: 44px;
-    padding: 12px 8px;
-  }
-
-  button {
-    min-height: 44px;
-    padding: 12px 20px;
-  }
-}
-
-.who-is-streaming-suggestion:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 2px;
 }
 
 .who-is-streaming-empty {
@@ -300,25 +239,53 @@
 .who-is-streaming-results.cards-view {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--size-4-1);
 }
 
 .who-is-streaming-results.cards-view .movie-card {
   transition: opacity 0.2s;
 }
 
-.who-is-streaming-results.cards-view .movie-card:hover {
+.who-is-streaming-results.cards-view .movie-card.clickable:hover {
   opacity: 0.9;
+}
+
+.who-is-streaming-results.wis-movie-block.poster-view {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--poster-size), max(140px, 45%)), 1fr));
+  padding: 0;
+}
+
+.wis-movie-block .movie-poster-item:only-child {
+  max-width: var(--poster-size);
+}
+
+.wis-movie-block .movie-poster-item:hover {
+  transform: none;
+}
+
+.wis-movie-block .movie-poster-item .poster-overlay {
+  padding-top: 44px;
+}
+
+.wis-movie-block .poster-overlay .overlay-content {
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.wis-movie-block .poster-overlay .poster-overlay-overview {
+  max-height: none;
+  overflow: visible;
 }
 
 .who-is-streaming-results.poster-view {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--poster-size, 200px), 1fr));
-  gap: 4px;
-  padding: 10px 20px;
+  gap: var(--size-4-1);
+  padding: 10px var(--size-4-5);
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-poster-item {
+:where(.who-is-streaming-results) .movie-poster-item {
   position: relative;
   cursor: pointer;
   border-radius: 6px;
@@ -327,12 +294,12 @@
   width: 100%;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-poster-item:hover {
+:where(.who-is-streaming-results) .movie-poster-item:hover {
   transform: scale(1.15);
   z-index: 10;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-poster-item .poster-container {
+:where(.who-is-streaming-results) .movie-poster-item .poster-container {
   position: relative;
   border-radius: 6px;
   overflow: visible;
@@ -340,126 +307,122 @@
   aspect-ratio: 2/3;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-poster-item .poster-container::before {
-  content: '';
-  position: absolute;
-  top: -5px;
-  left: -5px;
-  right: -5px;
-  bottom: -5px;
-  background-image: var(--poster-bg);
-  background-size: cover;
-  background-position: center;
-  filter: blur(5px);
-  opacity: 0.5;
-  z-index: 0;
-  pointer-events: none;
+:where(.who-is-streaming-results:not(.wis-movie-block)) .poster-container {
+  box-shadow: 0 0 8px var(--background-modifier-box-shadow, rgba(0, 0, 0, 0.24));
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-poster-item .poster-container :is(img, > div:not(.watched-checkbox-overlay)) {
+:where(.who-is-streaming-results) .poster-container > :is(.poster-img-poster, .poster-placeholder-poster) {
   width: 100%;
   height: 100%;
   position: relative;
   z-index: 2;
-  border-radius: 6px;
+  border-radius: inherit;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-poster-item .poster-container img {
-  object-fit: cover;
-  display: block;
-}
-
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-poster-item .poster-overlay {
+:where(.who-is-streaming-results) .movie-poster-item .poster-overlay {
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0;
   background: linear-gradient(to bottom, var(--wis-scrim-top), var(--wis-scrim-bottom));
   opacity: 0;
   transition: opacity 0.3s;
   display: flex;
   align-items: flex-end;
-  padding: 12px;
+  padding: var(--size-4-3);
   border-radius: 6px;
   box-sizing: border-box;
   z-index: 3;
   pointer-events: none;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-poster-item:hover .poster-overlay {
+:where(.who-is-streaming-results) .movie-poster-item:is(:hover, :focus-within) .poster-overlay {
   opacity: 1;
   pointer-events: auto;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-poster-item .overlay-content {
+:where(.who-is-streaming-results) .movie-poster-item .overlay-content {
   width: 100%;
   color: var(--wis-on-poster);
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-card-inner {
+:where(.who-is-streaming-results) :is(.poster-img-card, .poster-placeholder-card) {
+  width: 100%;
+  height: 180px;
+  border-radius: var(--wis-poster-radius);
+}
+
+:where(.who-is-streaming-results) .movie-card-inner {
+  border-radius: var(--wis-card-radius);
   display: flex;
   gap: 15px;
   padding: 10px;
-  border-radius: 8px;
   background: var(--background-primary-alt);
   cursor: pointer;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-card-poster {
-  flex-shrink: 0;
+:where(.who-is-streaming-results) .movie-card-poster {
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
+  flex: 0 0 120px;
+  gap: var(--size-4-2);
   position: relative;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-card-details {
+:where(.who-is-streaming-results) .movie-card-details {
+  min-width: 0;
+  overflow-wrap: anywhere;
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--size-4-2);
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-card-header {
+:where(.who-is-streaming-results) .movie-card-header {
   display: flex;
+  gap: var(--size-4-2);
   justify-content: space-between;
   align-items: start;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-card-title {
+:where(.who-is-streaming-results) .movie-card-title {
+  min-width: 0;
   margin: 0;
   color: var(--text-accent);
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-card-year {
+:where(.who-is-streaming-results) .movie-card-year {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 0.9em;
   color: var(--text-muted);
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-card-overview {
+:where(.who-is-streaming-results) .movie-card-overview {
   font-size: 0.9em;
   color: var(--text-muted);
   line-height: 1.5;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .poster-overlay-title {
-  margin: 0 0 4px 0;
+:where(.who-is-streaming-results) .poster-overlay-title {
+  margin: 0 0 var(--size-4-1) 0;
   color: var(--wis-on-poster);
   font-size: 1.1em;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .poster-overlay-meta {
+:where(.who-is-streaming-results) .poster-overlay-meta {
   font-size: 0.85em;
   color: var(--wis-on-poster-muted);
-  margin-bottom: 8px;
+  margin-bottom: var(--size-4-2);
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .poster-overlay-badges {
+:where(.who-is-streaming-results) .poster-overlay-badges {
   display: flex;
-  gap: 4px;
+  gap: var(--size-4-1);
   flex-wrap: wrap;
-  margin-bottom: 8px;
+  margin-bottom: var(--size-4-2);
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .poster-overlay-overview {
+:where(.who-is-streaming-results) .poster-overlay-overview {
   font-size: 0.8em;
   color: var(--wis-on-poster-muted);
   line-height: 1.4;
@@ -467,26 +430,20 @@
   overflow-y: auto;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .poster-img-card {
-  width: 120px;
-  height: 180px;
+:where(.who-is-streaming-results) :is(.poster-img-card, .poster-img-poster) {
   object-fit: cover;
-  border-radius: 4px;
+}
+
+:where(.who-is-streaming-results) .poster-img-card {
   box-shadow: var(--shadow-s);
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .poster-img-poster {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+:where(.who-is-streaming-results) .poster-img-poster {
   display: block;
-  position: relative;
-  z-index: 1;
-  border-radius: 6px;
 }
 
 /* Shared poster placeholder styles */
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) :is(.poster-placeholder-card, .poster-placeholder-poster) {
+:where(.who-is-streaming-results) :is(.poster-placeholder-card, .poster-placeholder-poster) {
   background: var(--background-secondary);
   border: 1px solid var(--background-modifier-border);
   display: flex;
@@ -499,69 +456,82 @@
   overflow: hidden;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) :is(.poster-placeholder-card, .poster-placeholder-poster)::before {
+:where(.who-is-streaming-results) :is(.poster-placeholder-card, .poster-placeholder-poster)::before {
   content: '🎬';
   opacity: 0.4;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .poster-placeholder-card {
-  width: 120px;
-  height: 180px;
-  gap: 12px;
-  padding: 16px;
-  border-radius: 4px;
+:where(.who-is-streaming-results) .poster-placeholder-card {
+  gap: var(--size-4-3);
+  padding: var(--size-4-4);
   font-size: 0.85em;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .poster-placeholder-card::before {
+:where(.who-is-streaming-results) .poster-placeholder-card::before {
   font-size: 32px;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .poster-placeholder-poster {
-  width: 100%;
-  height: 100%;
-  gap: 16px;
-  padding: 20px;
-  border-radius: 6px;
+:where(.who-is-streaming-results) .poster-placeholder-poster {
+  gap: var(--size-4-4);
+  padding: var(--size-4-5);
   font-size: 0.9em;
-  position: relative;
-  z-index: 1;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .poster-placeholder-poster::before {
+:where(.who-is-streaming-results) .poster-placeholder-poster::before {
   font-size: 48px;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-metadata {
+:where(.who-is-streaming-results) :is(.movie-metadata, .movie-genres) {
   font-size: 0.85em;
   color: var(--text-faint);
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-genres {
-  font-size: 0.85em;
-  color: var(--text-faint);
+:where(.who-is-streaming-results) .movie-genres {
   font-style: italic;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-people {
+:where(.who-is-streaming-results) .movie-people {
   font-size: 0.85em;
   color: var(--text-muted);
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats, .wis-filmography) .streaming-badges {
+:where(.who-is-streaming-results, .wis-collection-grid) .streaming-badges {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
   align-items: center;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats, .wis-filmography) .streaming-badge {
-  padding: 2px 8px;
+:where(.who-is-streaming-results, .wis-collection-grid) .streaming-badge {
+  padding: 2px var(--size-4-2);
   background: var(--interactive-accent);
   color: var(--text-on-accent);
   border-radius: 3px;
   font-size: 0.85em;
   display: inline-block;
+}
+
+:where(.who-is-streaming-results, .wis-collection-grid) .streaming-badge.leaving-badge {
+  display: inline-flex;
+  gap: var(--size-4-1);
+  align-items: center;
+  border: 1px solid var(--text-warning);
+  background: transparent;
+  color: var(--text-normal);
+}
+
+:where(.who-is-streaming-results, .wis-collection-grid) .leaving-badge .leaving-badge-icon {
+  display: inline-flex;
+  color: var(--text-warning);
+}
+
+:where(.who-is-streaming-results, .wis-collection-grid) .leaving-badge .leaving-badge-icon svg {
+  width: 1em;
+  height: 1em;
+}
+
+:where(.who-is-streaming-results) .poster-overlay .streaming-badge.leaving-badge {
+  color: var(--wis-on-poster);
 }
 
 .who-is-streaming-bases-view {
@@ -572,11 +542,13 @@
 
 /* Watched status overlay */
 .wis-title-poster .watched-checkbox-overlay,
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-card-poster .watched-checkbox-overlay,
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .movie-poster-item .poster-container .watched-checkbox-overlay {
+:where(.who-is-streaming-results) :is(.movie-card-poster, .poster-container) .watched-checkbox-overlay {
   position: absolute;
   top: 8px;
   right: 8px;
+}
+
+:where(.who-is-streaming-results, .wis-collection-grid) .watched-checkbox-overlay {
   width: 20px;
   height: 20px;
   background: var(--interactive-accent);
@@ -588,73 +560,33 @@
   z-index: 10;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats, .wis-filmography) .watched-checkbox-overlay svg {
+:where(.who-is-streaming-results, .wis-collection-grid) .watched-checkbox-overlay svg {
   width: 14px;
   height: 14px;
   color: var(--text-on-accent);
 }
 
-/* === Progress Modal Error Display === */
-:where(.who-is-streaming-progress-modal) .progress-errors {
-  display: block;
+.wis-movie-block .movie-card-header .watched-checkbox-overlay {
+  flex-shrink: 0;
 }
 
-:where(.who-is-streaming-progress-modal) .progress-errors.hidden {
-  display: none;
+.wis-title-year {
+  white-space: nowrap;
 }
 
-:where(.who-is-streaming-progress-modal) .progress-error-header {
-  margin-top: 16px;
-  margin-bottom: 8px;
+:is(.block-language-who-is-streaming-movie, .block-language-who-is-streaming-people) {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0;
 }
 
-:where(.who-is-streaming-progress-modal) .progress-error-list {
-  max-height: 200px;
-  overflow-y: auto;
-  font-size: 0.9em;
+.is-mobile .markdown-rendered :is(.wis-movie-block, .wis-filmography) .movie-card-inner {
+  padding: 6px;
+  gap: 10px;
 }
 
-:where(.who-is-streaming-progress-modal) .progress-error-item {
-  margin-bottom: 8px;
-  padding: 8px;
-  background: var(--background-secondary);
-  border-radius: 4px;
-}
-
-:where(.who-is-streaming-progress-modal) .progress-error-text {
-  color: var(--text-error);
-}
-
-:where(.who-is-streaming-progress-modal) .progress-error-file-count {
-  font-size: 0.85em;
-  color: var(--text-muted);
-  margin-top: 4px;
-}
-
-/* === Poster Preview in Changes === */
-:where(.who-is-streaming-preview-modal) .preview-poster-change {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-:where(.who-is-streaming-preview-modal) .preview-poster-thumbnail {
-  max-width: 150px;
-  max-height: 225px;
-  border-radius: 4px;
-  box-shadow: var(--shadow-s);
-  object-fit: cover;
-}
-
-:where(.who-is-streaming-preview-modal) .preview-poster-url {
-  font-size: 0.85em;
-  color: var(--text-muted);
-  word-break: break-all;
-  font-family: var(--font-monospace);
-  background: var(--background-secondary);
-  padding: 4px 8px;
-  border-radius: 3px;
+.wis-movie-block .movie-poster-item:not(.clickable) {
+  cursor: default;
 }
 
 .who-is-streaming-cast-graph {
@@ -706,8 +638,8 @@
   --stats-unwatched: color-mix(in srgb, var(--text-faint) 60%, var(--background-primary));
   --stats-unwatched-hover: color-mix(in srgb, var(--text-faint) 80%, var(--background-primary));
   --stats-segment-gap: 2px;
-  --stats-gap: 12px;
-  --stats-panel-padding: 12px 14px;
+  --stats-gap: var(--size-4-3);
+  --stats-panel-padding: var(--size-4-3) 14px;
   --stats-panel-radius: var(--radius-m);
   --stats-bar-height: 10px;
   --stats-bar-radius: 4px;
@@ -717,13 +649,13 @@
 }
 
 :where(.who-is-streaming-stats) {
-  padding: 12px 16px 24px;
+  padding: var(--size-4-3) var(--size-4-4) var(--size-4-6);
   max-width: 100%;
 }
 
 :where(.who-is-streaming-stats) .stats-notice {
-  margin-bottom: 12px;
-  padding: 8px 12px;
+  margin-bottom: var(--size-4-3);
+  padding: var(--size-4-2) var(--size-4-3);
   border-radius: var(--radius-m);
   background: var(--background-secondary);
   color: var(--text-muted);
@@ -774,12 +706,12 @@
 }
 
 :where(.who-is-streaming-stats) .stats-panel-subtitle {
-  margin-bottom: 12px;
+  margin-bottom: var(--size-4-3);
 }
 
 :where(.who-is-streaming-stats) .stats-legend {
   display: flex;
-  gap: 12px;
+  gap: var(--size-4-3);
   margin: -6px 0 10px;
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
@@ -798,7 +730,7 @@
 }
 
 :where(.who-is-streaming-stats) :is(.stats-legend-swatch, .stats-segment).is-watched {
-  background: var(--stats-accent);
+  background: var(--stats-bar-color, var(--stats-accent));
 }
 
 :where(.who-is-streaming-stats) :is(.stats-legend-swatch, .stats-segment).is-unwatched {
@@ -822,16 +754,9 @@
   min-height: 0;
 }
 
-:where(.who-is-streaming-stats) .stats-bar-row:hover .stats-segment.is-watched,
-:where(.who-is-streaming-stats) .stats-column:hover .stats-segment.is-watched,
-:where(.who-is-streaming-stats) .is-active .stats-segment.is-watched {
-  background: var(--stats-accent-hover);
-}
-
-:where(.who-is-streaming-stats) .stats-bar-row:hover .stats-segment.is-unwatched,
-:where(.who-is-streaming-stats) .stats-column:hover .stats-segment.is-unwatched,
-:where(.who-is-streaming-stats) .is-active .stats-segment.is-unwatched {
-  background: var(--stats-unwatched-hover);
+:where(.who-is-streaming-stats) :is(.stats-bar-row, .stats-column):is(:hover, .is-active) {
+  --stats-bar-color: var(--stats-accent-hover);
+  --stats-unwatched: var(--stats-unwatched-hover);
 }
 
 :where(.who-is-streaming-stats) .stats-filters {
@@ -843,7 +768,7 @@
   gap: 6px;
   align-items: center;
   margin: 0 0 var(--stats-gap);
-  padding: 8px 0;
+  padding: var(--size-4-2) 0;
   background: var(--background-primary);
   font-size: var(--font-ui-small);
 }
@@ -880,7 +805,7 @@
 }
 
 :where(.who-is-streaming-stats) .stats-matches .who-is-streaming-results {
-  padding: 8px 0;
+  padding: var(--size-4-2) 0;
 }
 
 :where(.who-is-streaming-stats) .is-clickable {
@@ -896,11 +821,6 @@
   font-weight: var(--font-semibold);
 }
 
-:where(.who-is-streaming-stats) .stats-bar-row.is-active .stats-bar:not(.is-stacked),
-:where(.who-is-streaming-stats) .stats-column.is-active .stats-column-bar:not(.is-stacked) {
-  background: var(--stats-accent-hover);
-}
-
 :where(.who-is-streaming-stats) .stats-heatmap-cell.is-clickable:hover,
 :where(.who-is-streaming-stats) .stats-heatmap-cell.is-active {
   outline: 2px solid var(--stats-accent-hover);
@@ -913,7 +833,7 @@
 }
 
 :where(.who-is-streaming-stats) .stats-panel-empty {
-  padding: 16px 0;
+  padding: var(--size-4-4) 0;
   color: var(--text-faint);
   font-size: var(--font-ui-small);
 }
@@ -949,7 +869,7 @@
   min-width: 2px;
   height: 100%;
   border-radius: 0 var(--stats-bar-radius) var(--stats-bar-radius) 0;
-  background: var(--stats-accent);
+  background: var(--stats-bar-color, var(--stats-accent));
 }
 
 :where(.who-is-streaming-stats) .stats-bar-value {
@@ -970,7 +890,7 @@
   align-items: stretch;
   height: var(--stats-column-height);
   border-bottom: 1px solid var(--background-modifier-border);
-  margin-bottom: 20px;
+  margin-bottom: var(--size-4-5);
 }
 
 :where(.who-is-streaming-stats) .stats-column {
@@ -998,16 +918,11 @@
   height: var(--stats-size, 0%);
   min-height: 2px;
   border-radius: var(--stats-bar-radius) var(--stats-bar-radius) 0 0;
-  background: var(--stats-accent);
+  background: var(--stats-bar-color, var(--stats-accent));
 }
 
 :where(.who-is-streaming-stats) .stats-column-bar.is-empty {
   min-height: 0;
-}
-
-:where(.who-is-streaming-stats) .stats-column:hover .stats-column-bar:not(.is-stacked),
-:where(.who-is-streaming-stats) .stats-bar-row:hover .stats-bar:not(.is-stacked) {
-  background: var(--stats-accent-hover);
 }
 
 :where(.who-is-streaming-stats) .stats-column-value {
@@ -1025,7 +940,7 @@
   position: absolute;
   top: 100%;
   left: 50%;
-  margin-top: 4px;
+  margin-top: var(--size-4-1);
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
   white-space: nowrap;
@@ -1102,7 +1017,7 @@
   display: flex;
   gap: 3px;
   align-items: center;
-  margin-top: 8px;
+  margin-top: var(--size-4-2);
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
 }
@@ -1124,45 +1039,17 @@
   width: 100%;
 }
 
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats, .wis-filmography) .streaming-badge.leaving-badge {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  border: 1px solid var(--text-warning);
-  background: transparent;
-  color: var(--text-normal);
-}
-
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats, .wis-filmography) .leaving-badge .leaving-badge-icon {
-  display: inline-flex;
-  color: var(--text-warning);
-}
-
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats, .wis-filmography) .leaving-badge .leaving-badge-icon svg {
-  width: 1em;
-  height: 1em;
-}
-
-:where(.who-is-streaming-bases-view, .who-is-streaming-discover, .who-is-streaming-stats) .poster-overlay .streaming-badge.leaving-badge {
-  color: var(--wis-on-poster);
-}
-
 .who-is-streaming-discover {
-  padding: 4px 16px 24px;
+  padding: var(--size-4-1) var(--size-4-4) var(--size-4-6);
 }
 
-.who-is-streaming-discover.wis-other-movies {
+.who-is-streaming-discover.wis-filmography {
   padding: 0;
 }
 
-.who-is-streaming-discover .movie-card-details {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .who-is-streaming-discover .discover-warning {
-  margin: 8px 0;
-  padding: 8px 12px;
+  margin: var(--size-4-2) 0;
+  padding: var(--size-4-2) var(--size-4-3);
   border-radius: var(--radius-m);
   background: var(--background-secondary);
   color: var(--text-muted);
@@ -1170,16 +1057,13 @@
 }
 
 .who-is-streaming-discover .movie-poster-item.is-not-in-vault,
-.who-is-streaming-discover .movie-card.is-not-in-vault .movie-card-inner {
+.who-is-streaming-results .movie-card:not(.clickable) .movie-card-inner {
   cursor: default;
 }
 
 .who-is-streaming-discover :is(.poster-overlay-action, .movie-card-action) button {
   cursor: pointer;
-}
-
-.who-is-streaming-discover .movie-card-action {
-  margin-top: 8px;
+  width: 100%;
 }
 
 .who-is-streaming-discover .who-is-streaming-results.poster-view {
@@ -1187,17 +1071,24 @@
 }
 
 .who-is-streaming-discover .poster-overlay-action {
-  margin-top: 8px;
-}
-
-.who-is-streaming-discover .poster-overlay-action button {
-  width: 100%;
+  margin-top: var(--size-4-2);
 }
 
 .who-is-streaming-discover .discover-status {
-  padding: 16px 0;
+  padding: var(--size-4-4) 0;
   color: var(--text-muted);
   text-align: center;
+}
+
+a.wis-person {
+  cursor: pointer;
+  color: var(--link-color);
+  text-decoration: var(--link-decoration);
+}
+
+a.wis-person:hover {
+  color: var(--link-color-hover);
+  text-decoration: var(--link-decoration-hover);
 }
 
 button.wis-person {
@@ -1232,7 +1123,7 @@ button.wis-person:hover {
 .wis-credits button.wis-person {
   background: var(--background-secondary);
   border-radius: var(--radius-m);
-  padding: 4px 10px;
+  padding: var(--size-4-1) 10px;
 }
 
 .wis-profile .wis-bio {
@@ -1273,14 +1164,43 @@ button.wis-person:hover {
   background: var(--background-secondary);
 }
 
+[data-wis-portrait-shape="rounded"] {
+  --wis-portrait-radius: 12%;
+}
+
+[data-wis-portrait-shape="square"] {
+  --wis-portrait-radius: 0;
+}
+
 .wis-bio::before,
-.wis-profile .wis-bio img {
+[data-wis-portrait-shape] .wis-portrait {
+  aspect-ratio: 1;
+  border-radius: var(--wis-portrait-radius, 50%);
+}
+
+.wis-profile .wis-bio::before,
+.wis-profile .wis-bio > .wis-portrait {
   flex-shrink: 0;
   width: min(96px, 28%);
-  aspect-ratio: 1;
-  border-radius: 50%;
+}
+
+.wis-portrait > img {
+  height: 100%;
+  width: 100%;
+}
+
+:is(.wis-portrait > img, .wis-bio > img.wis-portrait) {
   object-fit: cover;
   object-position: center 25%;
+}
+
+.wis-profile button.wis-portrait-button {
+  padding: 0;
+  height: auto;
+  overflow: hidden;
+  background: transparent;
+  box-shadow: none;
+  cursor: zoom-in;
 }
 
 .wis-profile-actions {
@@ -1322,12 +1242,6 @@ button.wis-person:hover {
   color: var(--text-muted);
 }
 
-:is(.wis-match, .wis-title) img {
-  border-radius: var(--radius-s);
-  aspect-ratio: 2 / 3;
-  object-fit: cover;
-}
-
 .wis-matches, .wis-graph-list {
   max-height: 30vh;
   overflow: auto;
@@ -1337,7 +1251,7 @@ button:is(.wis-match, .wis-title) {
   white-space: normal;
   height: auto;
   gap: 6px;
-  padding: 8px;
+  padding: var(--size-4-2);
   width: 100%;
   text-align: start;
   box-shadow: none;
@@ -1347,33 +1261,37 @@ button:is(.wis-match, .wis-title) {
 
 .wis-match img {
   width: 36px;
+  object-fit: cover;
 }
 
 .wis-match + .wis-match {
-  margin-top: 4px;
+  margin-top: var(--size-4-1);
 }
 
-.wis-filmography {
+.wis-collection-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(118px, 100%), 1fr));
   gap: var(--size-4-2);
 }
 
-button.wis-title {
+.wis-collection-grid button.wis-title {
+  border-radius: var(--wis-card-radius);
   flex-direction: column;
   align-items: stretch;
   overflow-wrap: anywhere;
 }
 
 .wis-title-poster {
+  border-radius: var(--wis-poster-radius);
   position: relative;
   display: block;
   aspect-ratio: 2 / 3;
   background: var(--background-primary);
-  border-radius: var(--radius-s);
 }
 
 .wis-title-poster img {
+  object-fit: cover;
+  border-radius: inherit;
   display: block;
   width: 100%;
   height: 100%;
@@ -1407,7 +1325,7 @@ button.wis-title:hover, button.wis-match:hover {
 .wis-controls label {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--size-4-1);
 }
 
 .wis-controls > .wis-person {
@@ -1448,8 +1366,8 @@ button.wis-title:hover, button.wis-match:hover {
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  gap: 8px;
-  padding: 8px 4px;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-1);
   border-radius: var(--radius-m);
   font-size: var(--font-ui-small);
   color: var(--text-normal);
@@ -1462,9 +1380,7 @@ button.wis-title:hover, button.wis-match:hover {
   display: grid;
   place-items: center;
   width: min(76px, 100%);
-  aspect-ratio: 1;
   overflow: hidden;
-  border-radius: 50%;
   color: var(--text-muted);
   background: var(--background-secondary);
   font-size: var(--font-ui-large);
@@ -1474,10 +1390,6 @@ button.wis-title:hover, button.wis-match:hover {
 .wis-people-block .wis-avatar img {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 25%;
 }
 
 .wis-portraits button.wis-person:hover {
@@ -1729,6 +1641,36 @@ button.wis-search-row:is(:hover,:focus-visible), .wis-artwork button:is(:hover,:
   }
 }
 
+.wis-block-error {
+  position: relative;
+  background-color: var(--color-base-10);
+  border-radius: 0;
+  border-left: 3px solid var(--text-error);
+  padding: var(--size-4-4);
+  color: var(--text-normal);
+  margin: 0;
+}
+
+.wis-block-error h3 {
+  margin-top: 0;
+  margin-bottom: var(--size-4-2);
+  color: var(--text-normal);
+  font-size: var(--font-ui-medium);
+}
+
+.wis-block-error p {
+  margin-bottom: var(--size-4-2);
+  color: var(--text-normal);
+}
+
+.wis-block-error p:last-child {
+  margin-bottom: 0;
+}
+
+.cm-tooltip-autocomplete .cm-completionIcon.cm-completionIcon-wis-option {
+  display: none;
+}
+
 .wis-option-key {
   color: var(--code-keyword);
 }
@@ -1747,4 +1689,49 @@ button.wis-search-row:is(:hover,:focus-visible), .wis-artwork button:is(:hover,:
 
 .wis-option-error {
   border-bottom: 1px dashed var(--text-error);
+}
+
+button.wis-gallery-button {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 4;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--wis-on-poster);
+  background: var(--wis-scrim-bottom);
+}
+
+@media (hover: hover) {
+  :is(.movie-poster-item, .movie-card):not(:hover, :focus-within) .wis-gallery-button {
+    opacity: 0;
+  }
+}
+
+.wis-gallery {
+  display: grid;
+  place-items: center;
+  height: min(58vh, 632px);
+  touch-action: pan-y pinch-zoom;
+}
+
+.wis-gallery-controls > .wis-controls {
+  flex: 1 0 auto;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  margin: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.wis-gallery-controls > .wis-controls > button[hidden] + small {
+  margin-inline: auto;
+}
+
+.wis-gallery img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
 }

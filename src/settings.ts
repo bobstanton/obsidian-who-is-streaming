@@ -88,8 +88,9 @@ export interface WhoIsStreamingSettings extends ProviderSettings {
   posterFolder: string;
   portraitMode: Exclude<PosterMode, "none">;
   portraitFolder: string;
+  portraitShape: "circle" | "rounded" | "square";
   showCollection: boolean;
-  otherTitles: "auto" | "manual" | "off";
+  filmography: "auto" | "manual" | "off";
 
   showPreviewDialog: boolean;
 
@@ -133,8 +134,9 @@ export const DEFAULT_SETTINGS: WhoIsStreamingSettings = {
   posterFolder: "posters",
   portraitMode: "plugin",
   portraitFolder: "portraits",
+  portraitShape: "circle",
   showCollection: true,
-  otherTitles: "auto",
+  filmography: "auto",
   showPreviewDialog: true,
   gridPosterSize: 200,
   jellyfinInstances: [],

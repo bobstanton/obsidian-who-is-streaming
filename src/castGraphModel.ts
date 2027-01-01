@@ -1,3 +1,4 @@
+import type { Identity } from "./titleId";
 import type { TFile } from "obsidian";
 import type { SimulationLinkDatum, SimulationNodeDatum } from "d3-force";
 
@@ -10,6 +11,7 @@ export interface GraphNode extends SimulationNodeDatum {
   label: string;
   radius: number;
   file?: TFile;
+  identity?: Identity;
   posterUrl?: string | null;
   titleCount: number;
   isCast: boolean;
@@ -26,6 +28,7 @@ export interface GraphTitle {
   id: string;
   label: string;
   file?: TFile;
+  identity?: Identity;
   posterUrl?: string | null;
   cast: string[];
   directors: string[];
@@ -43,6 +46,12 @@ export interface CastGraph {
   signature: string;
 }
 
+export function personRadius(count: number, portraits = false, focused = false) {
+  const growth = 2.5 * (Math.sqrt(count) - 1);
+
+  return portraits ? 17 + growth + (focused ? 8 : 0) : 6.5 + growth;
+}
+
 export function buildCastGraph(titles: GraphTitle[], options: GraphOptions): CastGraph {
   interface Credit { movie: GraphNode; role: "cast" | "director" }
   const people = new Map<string, { label: string; credits: Map<string, Credit> }>();
@@ -55,6 +64,7 @@ export function buildCastGraph(titles: GraphTitle[], options: GraphOptions): Cas
       label: title.label,
       radius: Math.hypot(POSTER_WIDTH, POSTER_HEIGHT) / 2,
       file: title.file,
+      identity: title.identity,
       posterUrl: title.posterUrl,
       titleCount: 0,
       isCast: false,
@@ -93,7 +103,7 @@ export function buildCastGraph(titles: GraphTitle[], options: GraphOptions): Cas
       id: `p:${key}`,
       kind: "person",
       label: person.label,
-      radius: 4 + 2.5 * Math.sqrt(credits.length),
+      radius: personRadius(credits.length),
       titleCount: credits.length,
       isCast: credits.some((credit) => credit.role === "cast"),
       isDirector: credits.some((credit) => credit.role === "director"),
@@ -110,7 +120,7 @@ export function buildCastGraph(titles: GraphTitle[], options: GraphOptions): Cas
   nodes.push(...movies.filter((movie) => options.showUnconnected || connectedMovies.has(movie)));
 
   const signature = [
-    ...nodes.map((node) => `${node.id}|${node.label}|${node.posterUrl ?? ""}`).sort(),
+    ...nodes.map((node) => `${node.id}|${node.label}|${node.posterUrl ?? ""}|${JSON.stringify(node.identity ?? null)}`).sort(),
     ...links.map((link) => `${link.source.id}>${link.target.id}|${link.role}`).sort(),
   ].join("\n");
 

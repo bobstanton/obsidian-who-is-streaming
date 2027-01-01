@@ -1,5 +1,8 @@
+import { showImages } from "./ImageGallery";
+import { enabled } from "./providerSettings";
 import type { PosterImages } from "./posterCache";
-import type { People } from "./People";
+import type { PeopleOptions } from "./peopleOptions";
+import type { OpenPerson, People } from "./People";
 import { creditNames } from "./credits";
 import { Identity, titleIdentity } from "./titleId";
 import { cleanName } from "./castGraphModel";
@@ -14,6 +17,8 @@ export type TileMode = "cards" | "poster";
 
 export interface TitleTile {
   title: string;
+  hidePoster?: boolean;
+  hideTitle?: boolean;
   year?: string;
   type?: string;
   runtime?: string;
@@ -25,6 +30,8 @@ export interface TitleTile {
   genres: string[];
   directors: string[];
   cast: string[];
+  openPerson?: OpenPerson;
+  peopleOptions?: PeopleOptions;
   services: string[];
   leaving?: { from: string[]; date?: string };
   overview?: string;
@@ -34,28 +41,42 @@ export interface TitleTile {
 export interface RenderedTile {
   el: HTMLElement;
   button?: ButtonComponent;
+  credits?: HTMLElement;
 }
 
 export function renderTile(container: HTMLElement, tile: TitleTile, mode: TileMode, people: People, posters?: PosterImages): RenderedTile {
   return mode === "cards" ? renderCard(container, tile, people, posters) : renderPosterTile(container, tile, people, posters);
 }
 
+export function renderTitleText(el: HTMLElement, title: string) {
+  const year = /\(\d{4}(?:\s*[-–]\s*\d{0,4})?\)$/.exec(title);
+
+  if (year) {
+    el.setText(title.slice(0, year.index));
+    el.createSpan({ cls: "wis-title-year", text: year[0] });
+  } else el.setText(title);
+}
+
 function renderCard(container: HTMLElement, tile: TitleTile, people: People, posters?: PosterImages): RenderedTile {
   const card = container.createDiv({ cls: "movie-card" });
   const cardInner = card.createDiv({ cls: "movie-card-inner" });
 
-  const posterDiv = cardInner.createDiv({ cls: "movie-card-poster" });
+  const posterDiv = tile.hidePoster ? undefined : cardInner.createDiv({ cls: "movie-card-poster" });
 
-  renderPosterImage(posterDiv, tile, false, people, posters);
-  renderWatchedMark(posterDiv, tile);
+  if (posterDiv) {
+    renderPosterImage(posterDiv, tile, false, people, posters);
+    renderWatchedMark(posterDiv, tile);
+  }
 
   const detailsDiv = cardInner.createDiv({ cls: "movie-card-details" });
-  const headerDiv = detailsDiv.createDiv({ cls: "movie-card-header" });
 
-  headerDiv.createEl("h4", { cls: "movie-card-title", text: tile.title });
-  const yearEl = headerDiv.createSpan({ cls: "movie-card-year" });
+  if (!tile.hideTitle || tile.year || (!posterDiv && tile.watched)) {
+    const header = detailsDiv.createDiv({ cls: "movie-card-header" });
 
-  if (tile.year) yearEl.setText(tile.year);
+    if (!tile.hideTitle) renderTitleText(header.createEl("h4", { cls: "movie-card-title" }), tile.title);
+    if (tile.year) header.createSpan({ cls: "movie-card-year", text: tile.year });
+    if (!posterDiv) renderWatchedMark(header, tile);
+  }
 
   const metaParts: string[] = [];
 
@@ -75,24 +96,9 @@ function renderCard(container: HTMLElement, tile: TitleTile, people: People, pos
     detailsDiv.createDiv({ cls: "movie-genres", text: tile.genres.join(", ") });
   }
 
-  const peopleSegments: { label: string; names: string[]; director: boolean }[] = [];
+  const credits = detailsDiv.createDiv({ cls: "movie-people" });
 
-  if (tile.directors.length > 0) peopleSegments.push({ label: "Director:", names: tile.directors, director: true });
-  if (tile.cast.length > 0) peopleSegments.push({ label: "Cast:", names: tile.cast, director: false });
-
-  if (peopleSegments.length > 0) {
-    const peopleDiv = detailsDiv.createDiv({ cls: "movie-people" });
-
-    for (const [index, segment] of peopleSegments.entries()) {
-      if (index > 0) peopleDiv.appendText(" - ");
-      peopleDiv.createEl("strong", { text: segment.label });
-      segment.names.forEach((name, i) => {
-        peopleDiv.appendText(i ? ", " : " ");
-        people.button(peopleDiv, { name: cleanName(name), director: segment.director, title: tile.identity });
-      });
-    }
-  }
-
+  renderCardCredits(credits, tile, people);
   renderBadges(detailsDiv, tile);
 
   if (tile.overview) {
@@ -101,7 +107,24 @@ function renderCard(container: HTMLElement, tile: TitleTile, people: People, pos
 
   card.addClass("clickable");
 
-  return { el: card, button: renderAction(detailsDiv, tile, "movie-card-action") };
+  return { el: card, credits, button: renderAction(posterDiv ?? detailsDiv, tile, "movie-card-action") };
+}
+
+export function renderCardCredits(row: HTMLElement, tile: TitleTile, people: People) {
+  row.empty();
+  row.hidden = !tile.directors.length && !tile.cast.length;
+
+  for (const director of [true, false]) {
+    const names = director ? tile.directors : tile.cast;
+
+    if (!names.length) continue;
+    if (row.hasChildNodes()) row.appendText(" - ");
+    row.createEl("strong", { text: director ? "Director:" : "Cast:" });
+    names.forEach((name, index) => {
+      row.appendText(index ? ", " : " ");
+      people.link(row, { name: cleanName(name), director, title: tile.identity }, tile.openPerson, tile.peopleOptions);
+    });
+  }
 }
 
 function renderPosterTile(container: HTMLElement, tile: TitleTile, people: People, posters?: PosterImages): RenderedTile {
@@ -115,17 +138,16 @@ function renderPosterTile(container: HTMLElement, tile: TitleTile, people: Peopl
   const overlay = posterItem.createDiv({ cls: "poster-overlay" });
   const overlayContent = overlay.createDiv({ cls: "overlay-content" });
 
-  overlayContent.createEl("h4", { cls: "poster-overlay-title", text: tile.title });
+  if (!tile.hideTitle) renderTitleText(overlayContent.createEl("h4", { cls: "poster-overlay-title" }), tile.title);
 
-  const metaDiv = overlayContent.createDiv({ cls: "poster-overlay-meta" });
   const metaParts: string[] = [];
 
   if (tile.year) metaParts.push(tile.year);
   metaParts.push(...tile.ratings);
   if (tile.detail) metaParts.push(tile.detail);
-  if (metaParts.length > 0) metaDiv.setText(metaParts.join(" - "));
+  if (metaParts.length) overlayContent.createDiv({ cls: "poster-overlay-meta", text: metaParts.join(" - ") });
 
-  renderBadges(overlayContent.createDiv({ cls: "poster-overlay-badges" }), tile);
+  renderBadges(overlayContent, tile, "poster-overlay-badges");
 
   if (tile.overview) {
     overlayContent.createDiv({ cls: "poster-overlay-overview", text: tile.overview });
@@ -133,7 +155,11 @@ function renderPosterTile(container: HTMLElement, tile: TitleTile, people: Peopl
 
   posterItem.addClass("clickable");
 
-  return { el: posterItem, button: renderAction(overlayContent, tile, "poster-overlay-action") };
+  const button = renderAction(overlayContent, tile, "poster-overlay-action");
+
+  if (!overlayContent.hasChildNodes()) overlay.remove();
+
+  return { el: posterItem, button };
 }
 
 function renderPosterImage(container: HTMLElement, tile: TitleTile, isPoster: boolean, people: People, posters?: PosterImages): void {
@@ -141,16 +167,28 @@ function renderPosterImage(container: HTMLElement, tile: TitleTile, isPoster: bo
     const img = container.createEl("img");
 
     img.loading = "lazy";
+    const id = tile.identity;
+    const source = id?.tmdbId && enabled(people.plugin.settings, "tmdb") ? "tmdb" : id?.mazeId && enabled(people.plugin.settings, "tvmaze") ? "tvmaze" : undefined;
+
+    if (id && source) {
+      const button = container.createEl("button", { cls: "wis-gallery-button", type: "button", attr: { "aria-label": "View images for " + tile.title } });
+
+      setIcon(button, "images");
+
+      button.onclick = evt => {
+        evt.stopPropagation();
+        showImages(people.app, tile.title, () => people.plugin.providers.titleImages(id, source));
+      };
+    }
 
     if (posters) {
-      posters.show(people.plugin.providers.posters, img, tile.posterUrl, tile.identity, isPoster ? container : undefined);
+      posters.show(people.plugin.providers.posters, img, tile.posterUrl, tile.identity);
     } else if (!isPoster && tile.action) {
       void people.plugin.tmdbApi.previewPoster(tile.posterUrl, 240).then(url => {
         if (container.contains(img)) img.src = url;
       });
     } else {
       img.src = tile.posterUrl;
-      if (isPoster) container.setCssProps({ "--poster-bg": "url(" + JSON.stringify(tile.posterUrl) + ")" });
     }
 
     img.alt = tile.title;
@@ -158,7 +196,7 @@ function renderPosterImage(container: HTMLElement, tile: TitleTile, isPoster: bo
   } else {
     container.createDiv({
       cls: isPoster ? "poster-placeholder-poster" : "poster-placeholder-card",
-      text: tile.title,
+      text: tile.hideTitle ? "" : tile.title,
     });
   }
 }
@@ -168,13 +206,14 @@ export function renderWatchedMark(container: HTMLElement, tile: TitleTile): void
   setIcon(container.createSpan({ cls: "watched-checkbox-overlay", attr: { role: "img", "aria-label": "Watched" } }), "check");
 }
 
-export function renderBadges(container: HTMLElement, tile: TitleTile): void {
+export function renderBadges(container: HTMLElement, tile: TitleTile, wrapperClass?: string): void {
   const leaving = tile.leaving;
   const isLeaving = leaving !== undefined && (leaving.date !== undefined || leaving.from.length > 0);
 
   if (tile.services.length === 0 && !isLeaving) return;
 
-  const badgesWrapper = container.createSpan({ cls: "streaming-badges" });
+  const parent = wrapperClass ? container.createDiv({ cls: wrapperClass }) : container;
+  const badgesWrapper = parent.createSpan({ cls: "streaming-badges" });
 
   for (const service of tile.services) {
     badgesWrapper.createSpan({ cls: "streaming-badge", text: service });
@@ -286,22 +325,33 @@ export function renderNoteTiles(parent: HTMLElement, app: App, config: BasesView
 
   for (const { file, frontmatter } of notes) {
     const tile = buildNoteTile(app, settings, file, frontmatter);
-    const { el } = renderTile(container, tile, mode, people, posters);
 
-    el.addEventListener("click", (evt) => {
-      if (evt.defaultPrevented) return;
-      if (evt.composedPath().some((node) => "localName" in node && node.localName === "a")) return;
-      void app.workspace.openLinkText(file.path, "", Keymap.isModEvent(evt));
-    });
-
-    el.addEventListener("mouseover", (evt) => {
-      app.workspace.trigger("hover-link", {
-        event: evt,
-        source: "bases",
-        hoverParent: app.renderContext,
-        targetEl: el,
-        linktext: file.path,
-      });
-    });
+    renderNoteTile(container, app, tile, mode, people, posters, file);
   }
+}
+
+export function renderNoteTile(container: HTMLElement, app: App, tile: TitleTile, mode: TileMode, people: People, posters: PosterImages, file?: TFile) {
+  const { el } = renderTile(container, tile, mode, people, posters);
+
+  if (!file) {
+    el.removeClass("clickable");
+
+    return;
+  }
+
+  el.addEventListener("click", (evt) => {
+    if (evt.defaultPrevented) return;
+    if (evt.composedPath().some((node) => "localName" in node && node.localName === "a")) return;
+    void app.workspace.openLinkText(file.path, "", Keymap.isModEvent(evt));
+  });
+
+  el.addEventListener("mouseover", (evt) => {
+    app.workspace.trigger("hover-link", {
+      event: evt,
+      source: "bases",
+      hoverParent: app.renderContext,
+      targetEl: el,
+      linktext: file.path,
+    });
+  });
 }

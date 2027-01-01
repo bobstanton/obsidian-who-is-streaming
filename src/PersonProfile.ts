@@ -1,12 +1,13 @@
+import { showImages } from "./ImageGallery";
 import { PosterImages } from "./posterCache";
 import type { PeopleOptions } from "./peopleOptions";
 import { preferred } from "./providerSettings";
-import { renderDiscoverItem } from "./discoverTiles";
+import { CardCredits, renderDiscoverItem } from "./discoverTiles";
 import { Component, getLanguage, setIcon, type TFile } from "obsidian";
 import { profileDates, profileOccupations } from "./profileFacts";
 import type { OpenPerson, People, Person } from "./People";
 import { getFrontmatter, vaultTitleLookup } from "./vaultTitles";
-import { buildNoteTile, renderBadges, renderWatchedMark, type TitleTile } from "./titleTiles";
+import { buildNoteTile, renderBadges, renderTitleText, renderWatchedMark, type TitleTile } from "./titleTiles";
 import { MY_RATING_PROPERTY } from "./properties";
 import { getFrontmatterStringOrNumber } from "./frontmatterUtils";
 import { PersonMatch } from "./tmdb";
@@ -29,6 +30,7 @@ export class PersonProfile extends Component {
     const { name } = this.person;
 
     this.contentEl.addClass("wis-profile");
+    this.people.registerPortraits(this, this.contentEl);
     this.bio = this.contentEl.createDiv({ cls: "wis-profile-bio" });
     this.header = this.bio.createDiv({ cls: "wis-bio" });
 
@@ -91,7 +93,7 @@ export class PersonProfile extends Component {
     }
 
     const filters = this.collection.createDiv({ cls: "wis-controls" });
-    const grid = this.collection.createDiv({ cls: "wis-filmography" });
+    const grid = this.collection.createDiv({ cls: "wis-collection-grid" });
     const draw = (filter?: boolean) => {
       this.posters.clear();
       grid.empty();
@@ -109,7 +111,7 @@ export class PersonProfile extends Component {
         }
 
         renderWatchedMark(poster, title);
-        button.createSpan({ text: title.title });
+        renderTitleText(button.createSpan(), title.title);
         if (title.rating) button.createEl("small", { text: "Rating " + title.rating });
         renderBadges(button, title);
 
@@ -143,13 +145,13 @@ export class PersonProfile extends Component {
     draw(this.filter);
   }
 
-  private offerOtherTitles(match: PersonMatch, facts?: Promise<{ tmdbId?: number } | undefined>) {
-    if (this.options.otherTitles === "off" || (!match.maze && !this.people.plugin.tmdbApi.isConfigured())) return;
+  private offerFilmography(match: PersonMatch, facts?: Promise<{ tmdbId?: number } | undefined>) {
+    if (this.options.filmography === "off" || (!match.maze && !this.people.plugin.tmdbApi.isConfigured())) return;
 
-    const load = () => this.renderOtherTitles(match, facts);
+    const load = () => this.renderFilmography(match, facts);
 
-    if (this.options.otherTitles === "manual") {
-      const button = this.contentEl.createEl("button", { text: "Load other titles", type: "button" });
+    if (this.options.filmography === "manual") {
+      const button = this.contentEl.createEl("button", { text: "Load filmography", type: "button" });
 
       button.onclick = () => {
         button.remove();
@@ -158,27 +160,27 @@ export class PersonProfile extends Component {
     } else void load();
   }
 
-  private async renderOtherTitles(match: PersonMatch, facts?: Promise<{ tmdbId?: number } | undefined>) {
+  private async renderFilmography(match: PersonMatch, facts?: Promise<{ tmdbId?: number } | undefined>) {
     const { plugin, app } = this.people;
 
     if (this.closed) return;
-    const section = this.contentEl.createDiv({ cls: "who-is-streaming-discover wis-other-movies" });
+    const section = this.contentEl.createDiv({ cls: "who-is-streaming-discover wis-filmography" });
 
-    section.createEl("h3", { text: "Other titles" });
-    const status = section.createDiv({ cls: "discover-status", text: "Loading titles...", attr: { role: "status" } });
+    section.createEl("h3", { text: "Filmography" });
+    const status = section.createDiv({ cls: "discover-status", text: "Loading filmography...", attr: { role: "status" } });
     const tmdbId = match.maze ? (await facts)?.tmdbId : match.id;
 
     if (this.closed) return;
-    const credits = await this.people.data.otherTitles(match, tmdbId, this.options.characters).catch(() => undefined);
+    const credits = await this.people.data.filmography(match, tmdbId, this.options.characters).catch(() => undefined);
 
     if (this.closed) return;
 
     if (!credits) {
-      status.setText("Could not load titles. ");
+      status.setText("Could not load filmography. ");
 
       status.createEl("button", { text: "Retry" }).onclick = () => {
         section.remove();
-        void this.renderOtherTitles(match, facts);
+        void this.renderFilmography(match, facts);
       };
 
       return;
@@ -188,7 +190,7 @@ export class PersonProfile extends Component {
     const remaining = credits.filter(({ title }) => !existing(title));
 
     if (!remaining.length) {
-      if (this.options.otherTitles === "manual") status.setText("No other titles found.");
+      if (this.options.filmography === "manual") status.setText("No titles outside the collection.");
       else section.remove();
 
       return;
@@ -197,8 +199,12 @@ export class PersonProfile extends Component {
     status.remove();
     const grid = section.createDiv({ cls: "who-is-streaming-results cards-view" });
 
+    const cardCredits = new CardCredits(this.open, this.options);
+
+    this.register(() => cardCredits.clear());
+
     for (const item of remaining) {
-      renderDiscoverItem(plugin, grid, item, "cards", undefined, file => {
+      renderDiscoverItem(plugin, grid, item, "cards", cardCredits, undefined, file => {
         if (this.closed) return;
 
         if (this.options.collection) {
@@ -302,7 +308,7 @@ export class PersonProfile extends Component {
         const button = choices.createEl("button", { cls: "wis-match" });
 
         if (this.options.photos && match.image && preferred(this.people.plugin.settings, "photoSource") === (match.maze ? "tvmaze" : "tmdb")) {
-          const image = button.createEl("img", { attr: { alt: "", loading: "lazy" } });
+          const image = button.createEl("img", { cls: "wis-portrait", attr: { alt: "", loading: "lazy" } });
 
           void this.people.data.photo(match.image).then(url => {
             if (!this.closed && el.contains(image)) image.src = url;
@@ -334,7 +340,7 @@ export class PersonProfile extends Component {
             })).catch(() => undefined)
       : undefined;
 
-    this.offerOtherTitles(match, extra);
+    this.offerFilmography(match, extra);
 
     const profile = await request;
 
@@ -350,12 +356,14 @@ export class PersonProfile extends Component {
       return { biography };
     });
     const preferredPhoto = this.options.photos ? preferred(s, "photoSource") : "off";
+    let photoId = match.maze ? undefined : match.id;
     let photo = preferredPhoto === "off" ? undefined : (profile?.image ?? match.image);
 
     if (!s.imageFallback && preferredPhoto !== (match.maze ? "tvmaze" : "tmdb")) photo = undefined;
 
     if (this.person.title && preferredPhoto !== "off" && (preferredPhoto !== (match.maze ? "tvmaze" : "tmdb") || !photo)) {
       await this.people.data.photos(this.person.title, [this.person], (_, credit) => {
+        if (!credit.maze) photoId = credit.id;
         photo = credit.image || photo;
       });
     }
@@ -377,10 +385,15 @@ export class PersonProfile extends Component {
     el.empty();
 
     if (photo) {
-      const img = this.header.createEl("img", { attr: { alt: "", src: photo } });
+      const id = photoId ?? facts?.tmdbId;
+      const browse = id && (preferredPhoto === "tmdb" || s.imageFallback) && this.people.plugin.tmdbApi.isConfigured();
+      const button = browse ? this.header.createEl("button", { cls: "wis-portrait-button", type: "button", attr: { "aria-label": "View photos of " + match.name } }) : undefined;
+      const img = (button ?? this.header).createEl("img", { attr: { alt: "", src: photo } });
 
-      this.header.prepend(img);
-      img.onerror = () => img.remove();
+      if (button && id) button.onclick = () => showImages(this.people.app, match.name, () => providers.portraits(id));
+      (button ?? img).addClass("wis-portrait");
+      this.header.prepend(button ?? img);
+      img.onerror = () => (button ?? img).remove();
     }
 
     if (match.name !== this.person.name) el.createEl("strong", { text: match.name });

@@ -1,3 +1,4 @@
+import { renderBlockError } from "./blockError";
 import { castBrowser } from "./castBrowser";
 import { PeopleGrid } from "./PeopleGrid";
 import { MarkdownRenderChild, TFile } from "obsidian";
@@ -72,7 +73,8 @@ export class PeopleBlock extends MarkdownRenderChild {
     }
 
     if (!browse && !groups.some(group => group.names.length)) {
-      const text = !groups.length ? "Enable cast or directors." : !options.cast ? "No directors listed." : !options.directors ? "No cast listed." : "No cast or directors listed.";
+      if (!groups.length) return renderBlockError(el, "Enable cast or directors.", true);
+      const text = !options.cast ? "No directors listed." : !options.directors ? "No cast listed." : "No cast or directors listed.";
 
       el.createEl("small", { text });
     }
@@ -92,7 +94,8 @@ export class PeopleBlock extends MarkdownRenderChild {
         panel.remove();
         this.grid.savedRow(title, portraits, false, saved);
       } else {
-        panel.setText("Could not load cast. Check the people provider and title ID.");
+        panel.empty();
+        renderBlockError(panel, "Could not load cast. Check the people provider and title ID.");
       }
 
       return;

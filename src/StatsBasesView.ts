@@ -1,5 +1,6 @@
+import { TileBasesView } from "./TileBasesView";
 import { PosterImages } from "./posterCache";
-import { BasesAllOptions, BasesView, BasesViewConfig, QueryController, TFile, setIcon, setTooltip } from "obsidian";
+import { BasesAllOptions, BasesViewConfig, QueryController, TFile, setIcon, setTooltip } from "obsidian";
 import WhoIsStreamingPlugin from "./main";
 import { frontmatterEquals, frontmatterNotEquals } from "./frontmatterUtils";
 import { MY_RATING_PROPERTY, WATCHED_DATES_PROPERTY } from "./properties";
@@ -23,7 +24,7 @@ const PANELS = [
 
 type PanelKey = typeof PANELS[number]["key"];
 
-export class StatsBasesView extends BasesView {
+export class StatsBasesView extends TileBasesView {
   type = StatsViewType;
   containerEl: HTMLElement;
   plugin: WhoIsStreamingPlugin;
@@ -37,8 +38,8 @@ export class StatsBasesView extends BasesView {
 
   private filters: StatsFilter[] = [];
 
-  constructor(controller: QueryController, private scrollEl: HTMLElement, plugin: WhoIsStreamingPlugin) {
-    super(controller);
+  constructor(controller: QueryController, scrollEl: HTMLElement, plugin: WhoIsStreamingPlugin) {
+    super(controller, scrollEl);
     this.plugin = plugin;
     this.containerEl = scrollEl.createDiv({ cls: "who-is-streaming-stats" });
     this.plugin.registerStatsView(this);
@@ -56,6 +57,7 @@ export class StatsBasesView extends BasesView {
 
   public onDataUpdated(): void {
     this.render();
+    this.restoreScroll();
   }
 
   static getViewOptions(this: void, config: BasesViewConfig): BasesAllOptions[] {
